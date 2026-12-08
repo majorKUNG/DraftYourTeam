@@ -1,0 +1,148 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+model League {
+  id          String @id @default(cuid())
+  code        String
+  name        String
+  season      String @default("2026/2027")
+  countryCode String?
+  clubs       Club[]
+
+  @@unique([code, season])
+  @@index([countryCode])
+  @@index([season])
+}
+
+model Club {
+  id       String   @id @default(cuid())
+  name     String
+  leagueId String?
+  league   League?  @relation(fields: [leagueId], references: [id], onDelete: SetNull)
+  players  Player[]
+
+  @@unique([leagueId, name])
+  @@index([leagueId])
+}
+
+model Player {
+  id              String   @id @default(cuid())
+  externalId      String?
+  season          String   @default("2026/2027")
+  name            String
+  nationalityCode String?
+  position        String?
+  overallRating   Int?
+  pace            Int?
+  shooting        Int?
+  passing         Int?
+  dribbling       Int?
+  defending       Int?
+  physicality     Int?
+  clubId          String?
+  club            Club?    @relation(fields: [clubId], references: [id], onDelete: SetNull)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@unique([externalId, season])
+  @@index([name])
+  @@index([nationalityCode])
+  @@index([position])
+  @@index([overallRating])
+  @@index([season])
+}
+
+model User {
+  id                 String               @id @default(cuid())
+  username           String
+  usernameNormalized String               @unique
+  country            String?
+  passwordHash       String
+  createdAt          DateTime             @default(now())
+  currentStreak      Int                  @default(0)
+  lastPlayedDate     String?
+  sessions           UserSession[]
+  savedDraft         SavedDraftProgress?
+  achievements       UserAchievement[]
+  completedDrafts    CompletedDraft[]
+  historicalPartyGames HistoricalPartyParticipant[]
+}
+
+model UserSession {
+  id        String   @id @default(cuid())
+  tokenHash String   @unique
+  userId    String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model SavedDraftProgress {
+  id        String   @id @default(cuid())
+  userId    String   @unique
+  snapshot  String
+  updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model UserAchievement {
+  id         String   @id @default(cuid())
+  userId     String
+  code       String
+  unlockedAt DateTime @default(now())
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, code])
+  @@index([userId])
+}
+
+model CompletedDraft {
+  id        String   @id @default(cuid())
+  userId    String
+  draftId   String
+  mode      String
+  companions String?
+  matchWins Int?
+  leagueWon Boolean?
+  partyHighest Boolean?
+  legacyPartyStats Boolean @default(false)
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, draftId])
+  @@index([userId, mode])
+}
+
+model PartyGame {
+  id          String   @id @default(cuid())
+  roomCode    String   @unique
+  leagueName  String
+  season      String
+  formation   String
+  standings   String
+  userTeams   String
+  completedAt DateTime @default(now())
+  historicalParticipants HistoricalPartyParticipant[]
+
+  @@index([completedAt])
+}
+
+model HistoricalPartyParticipant {
+  gameId String
+  userId String
+  managerName String
+  game   PartyGame @relation(fields: [gameId], references: [id], onDelete: Cascade)
+  user   User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([gameId, userId])
+  @@index([userId])
+}

@@ -1,0 +1,39 @@
+{
+  "name": "draft-day-football",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "concurrently -k -n API,Vite \"npm:dev:api\" \"npm:dev:web\"",
+    "dev:api": "tsx api-server.js",
+    "dev:web": "vite --host 127.0.0.1 --port 5174 --strictPort",
+    "build": "vite build",
+    "test": "node --test tests/auth-service.test.js tests/party-room-service.test.js tests/party-game-service.test.js tests/import-league-mapping.test.js tests/import-kaggle-csv.test.js tests/pwa-service-worker.test.js tests/achievement-rules.test.js tests/achievement-popups.test.js tests/matchday-table.test.js tests/rules-screen.test.js tests/draft-pick-heading.test.js tests/draft-clubs.test.js tests/league-teams-page.test.js tests/champions-league.test.js",
+    "preview": "vite preview",
+    "db:generate": "prisma generate",
+    "db:migrate": "prisma migrate dev",
+    "db:studio": "prisma studio",
+    "db:import:leagues": "tsx scripts/import-league-mapping.js",
+    "db:import:players": "tsx scripts/import-kaggle-csv.js"
+  },
+  "dependencies": {
+    "@prisma/adapter-better-sqlite3": "^7.10.1",
+    "@prisma/client": "^7.10.1",
+    "better-sqlite3": "^13.2.0",
+    "csv-parse": "^7.0.3",
+    "dotenv": "^18.0.10",
+    "flag-icons": "^7.6.0",
+    "i18n-iso-countries": "^7.14.0"
+  },
+  "devDependencies": {
+    "concurrently": "^10.1.0",
+    "exceljs": "^4.4.0",
+    "prisma": "^7.10.1",
+    "tsx": "^4.23.15",
+    "vite": "^8.4.1"
+  },
+  "overrides": {
+    "@prisma/config": {
+      "effect": "3.22.1"
+    }
+  }
+}

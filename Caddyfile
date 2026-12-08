@@ -1,0 +1,26 @@
+(majorazo-dev) {
+	@api path /api/*
+	handle @api {
+		reverse_proxy 127.0.0.1:5175 {
+			header_down Set-Cookie "^(.+)$" "$1; Secure"
+		}
+	}
+
+	@frontend path / /index.html /formations /league-teams /style.css /formation-positions.js /party-simulation-random.js /draft-clubs.js /achievement-rules.js /champions-league-data.js /champions-league.js /club-emblem-map.json /manifest.webmanifest /service-worker.js /offline.html /@vite/client /node_modules/vite/dist/client/env.mjs /node_modules/flag-icons/css/flag-icons.min.css
+	handle @frontend {
+		reverse_proxy 127.0.0.1:5174
+	}
+
+	@assets path_regexp ^/(assets/(logo|stadium|pwa-192|pwa-512|pwa-maskable|pwa-apple)\.png|club-emblems/[0-9]+\.png|node_modules/flag-icons/flags/(1x1|4x3)/[a-z-]+\.svg)$
+	handle @assets {
+		reverse_proxy 127.0.0.1:5174
+	}
+
+	handle {
+		respond "Not found" 404
+	}
+}
+
+majorazo.se, www.majorazo.se {
+	import majorazo-dev
+}

@@ -1,0 +1,592 @@
+1A Pro League
+
+Waasland-Beveren
+Club ID: cmx7fms2400gf9cf671za2s3q
+
+3. Liga
+
+Düsseldorf
+Club ID: cmx7fms2800gr9cf697t9ytke
+
+Arkema PL
+
+OL Lyonnes
+Club ID: cmx7fmrxs00289cf6rml6kte1
+
+US Saint-Malo
+Club ID: cmx7fms0m00b09cf6ghehwaru
+
+Brack Super League
+
+FC Basel 1893
+Club ID: cmx7fmrzw008s9cf6o0rizeva
+
+GC Zürich
+Club ID: cmx7fms2r00ie9cf63r36adf2
+
+Bundesliga
+
+M'gladbach
+Club ID: cmx7fmryu005c9cf6u7b1agml
+
+Bundesliga 2
+
+1. FC Magdeburg
+Club ID: cmx7fms1f00dx9cf6q22corqe
+
+Ceska Liga Žen
+
+Slavia Praha
+Club ID: cmx7fmrzs008h9cf64oviwr1t
+
+CONMEBOL Libertadores
+
+Always Ready
+Club ID: cmx7fms1r00f59cf61g7jfbsu
+
+Barcelona SC
+Club ID: cmx7fms1e00dt9cf6qscic8ex
+
+Dep. La Guaira
+Club ID: cmx7fms2t00ij9cf65xruu4qc
+
+IDV
+Club ID: cmx7fms1300cr9cf63fovv5i8
+
+Indep. Medellín
+Club ID: cmx7fms2a00gt9cf6lcm2icx7
+
+Indep. Santa Fe
+Club ID: cmx7fms0n00b49cf6tj0k6j2f
+
+Junior
+Club ID: cmx7fms09009y9cf69tf1c5hc
+
+LDU Quito
+Club ID: cmx7fms1j00eb9cf6xri7umgo
+
+UCV FC
+Club ID: cmx7fms2b00gw9cf6a4ibc781
+
+Uni. Católica
+Club ID: cmx7fms0v00by9cf6u09p7wks
+
+Universitario
+Club ID: cmx7fms1100cm9cf6zlcs36rk
+
+CONMEBOL Sudamericana
+
+Alianza Atltico
+Club ID: cmx7fms2i00hj9cf6exs8pjus
+
+Carabobo FC
+Club ID: cmx7fms2q00ib9cf6zlqmlb16
+
+Caracas FC
+Club ID: cmx7fms3800jz9cf6o61onoh0
+
+City Torque
+Club ID: cmx7fms2q00ia9cf6nu5y4wtj
+
+Dep. Cuenca
+Club ID: cmx7fms3200jd9cf6p71h0gal
+
+Ind. Petrolero
+Club ID: cmx7fms2x00iy9cf6fh1av823
+
+Juventud
+Club ID: cmx7fms2k00hu9cf6lsz0kjs4
+
+Macar
+Club ID: cmx7fms2i00hk9cf62hc6hpcx
+
+Puerto Cabello
+Club ID: cmx7fms2p00i79cf6vdwao6yg
+
+CSL
+
+Chengdu FC
+Club ID: cmx7fms0o00b69cf601shfaiq
+
+Chongqing FC
+Club ID: cmx7fms2c00h19cf6bklobmxk
+
+Dalian Yingbo
+Club ID: cmx7fms0b00a39cf6eenbfmdy
+
+Liaoning FC
+Club ID: cmx7fms2100g69cf6qa9ihqkq
+
+Qingdao Hainiu
+Club ID: cmx7fms2x00j19cf6tuwiz4w5
+
+Qingdao W. Coast
+Club ID: cmx7fms1g00e09cf630itr6k8
+
+Shandong Taishan
+Club ID: cmx7fms0e00ab9cf65kxhqaii
+
+Shanghai Port FC
+Club ID: cmx7fms1z00fx9cf6i2bepk03
+
+Shanghai Shenhua
+Club ID: cmx7fms0r00bl9cf6kj23nory
+
+SZ Peng City
+Club ID: cmx7fms1x00fs9cf6zkcvtp6q
+
+Tianjin JMT FC
+Club ID: cmx7fms0w00c29cf6m2h08ei0
+
+Wuhan Three Towns
+Club ID: cmx7fms0u00bu9cf6k3cnmo11
+
+Yunnan Yukun
+Club ID: cmx7fms1100cj9cf6q7fs8drs
+
+Zhejiang Pro
+Club ID: cmx7fms0u00bv9cf67d8a0kv2
+
+Eliteserien
+
+HamKam Fotball
+Club ID: cmx7fms2s00ii9cf61l2pycxc
+
+Sarpsborg 08
+Club ID: cmx7fms2w00ix9cf68eib05az
+
+Vålerenga Fotball
+Club ID: cmx7fms2800gq9cf6iltjsh3b
+
+Iceland League
+
+Breidablik
+Club ID: cmx7fms2000g19cf6zie1won4
+
+ISL
+
+Bengaluru FC
+Club ID: cmx7fms2v00is9cf6hx8ks6c8
+
+Inter Kashi
+Club ID: cmx7fms3w00ll9cf6403cof6t
+
+Mohun Bagan SG
+Club ID: cmx7fms2000g09cf67dsyskp2
+
+Isuzu UTE A League
+
+Adelaide United
+Club ID: cmx7fms2k00hr9cf6nujwd537
+
+Auckland FC
+Club ID: cmx7fms2j00hq9cf6kjs50kbb
+
+Central Coast
+Club ID: cmx7fms3u00lg9cf6nacbpegj
+
+Melb. Victory
+Club ID: cmx7fms2300ge9cf6kvzfgso1
+
+Newcastle Jets
+Club ID: cmx7fms1r00f79cf64k9nxn7e
+
+Well. Phoenix
+Club ID: cmx7fms3k00kv9cf67kjigwgu
+
+WS Wanderers
+Club ID: cmx7fms3b00k99cf62bz080a5
+
+K League 1
+
+Daejeon Hana
+Club ID: cmx7fms0p00bb9cf6sj6ma6oq
+
+Gimcheon Sangmu
+Club ID: cmx7fms3100j99cf6d4upp1zd
+
+Incheon United
+Club ID: cmx7fms0t00bq9cf6r7ysvapg
+
+Jeju United
+Club ID: cmx7fms2n00i39cf6wrlvh0jy
+
+Jeonbuk Hyundai
+Club ID: cmx7fms0x00c59cf6pxzac1vt
+
+Pohang Steelers
+Club ID: cmx7fms2m00hy9cf6i2kjw19j
+
+Ulsan HD FC
+Club ID: cmx7fms0h00aj9cf6wz2bdyee
+
+LALIGA EA SPORTS
+
+R. Racing Club
+Club ID: cmx7fmrzb006v9cf694die6ms
+
+LALIGA HYPERMOTION
+
+AD Ceuta FC
+Club ID: cmx7fms2y00j29cf6f2sohfx9
+
+Albacete BP
+Club ID: cmx7fms0r00bk9cf6wvp6qt1v
+
+CD Castellón
+Club ID: cmx7fms1q00f49cf6rpa266ij
+
+CD Eldense
+Club ID: cmx7fms3500jn9cf6wjllokut
+
+CD Leganés
+Club ID: cmx7fms1f00dv9cf63816qzen
+
+CD Tenerife
+Club ID: cmx7fms1u00fg9cf60uoyi8qk
+
+CE Sabadell FC
+Club ID: cmx7fms1900da9cf6edrrs9bi
+
+Celta Fortuna
+Club ID: cmx7fms3i00ko9cf6oh6vnczd
+
+R. Sporting
+Club ID: cmx7fms0t00bs9cf6esvr4lbs
+
+UD Las Palmas
+Club ID: cmx7fms0y00ca9cf6057z172x
+
+Liga BBVA MX
+
+Club Len
+Club ID: cmx7fms0f00ad9cf6iim6zgmn
+
+FC Jurez
+Club ID: cmx7fms0p00bd9cf6xpcunzon
+
+Quertaro FC
+Club ID: cmx7fms2100g59cf62ar8hvwx
+
+Liga Colombia
+
+Atl. Nacional
+Club ID: cmx7fmrzz00929cf6ahy5sn1v
+
+Liga Cyprus
+
+Omonia FC
+Club ID: cmx7fms1700d09cf6t5afhxq3
+
+Liga F Moeve
+
+Badalona Women
+Club ID: cmx7fmryd003z9cf6usvbg7e6
+
+C. Adeje Tenerife
+Club ID: cmx7fmryz005p9cf6jqgngahk
+
+DUX Logroño
+Club ID: cmx7fmryz005q9cf6cf8m8lnn
+
+Madrid CFF
+Club ID: cmx7fmryw005i9cf650wmvyg5
+
+Liga Hrvatska
+
+Hajduk Split
+Club ID: cmx7fmrzl007u9cf6bb28450m
+
+Liga Portugal
+
+Académico de Viseu FC
+Club ID: cmx7fms1x00fq9cf6bhd7zox6
+
+FC Alverca
+Club ID: cmx7fms1k00ee9cf6nxzr4ikz
+
+Ligue 1 McDonald's
+
+ESTAC Troyes
+Club ID: cmx7fms1200cq9cf6ktyzcfsd
+
+Ligue 2 BKT
+
+AS Nancy Lorraine
+Club ID: cmx7fms2w00iv9cf6q9tdz990
+
+Dijon Football Côte d’Or
+Club ID: cmx7fms3h00kl9cf6r6kwqay5
+
+FC Sochaux-Montbéliard
+Club ID: cmx7fms3o00l59cf6i2y6xk11
+
+Grenoble Foot 38
+Club ID: cmx7fms2s00ih9cf6pe05abgb
+
+Laval MFC
+Club ID: cmx7fms2400gg9cf6wvduk92y
+
+Rodez AF
+Club ID: cmx7fms1v00fi9cf6uxkqfh56
+
+US Boulogne
+Club ID: cmx7fms3g00kk9cf6lphw3a51
+
+LPF
+
+Asociación Atlética Estudiantes
+Club ID: cmx7fms2e00h89cf6zaoxxliy
+
+Atlético Tucumán
+Club ID: cmx7fms0q00bg9cf6iv3hf4el
+
+Central Córdoba
+Club ID: cmx7fms2a00gu9cf617agw3bl
+
+Club Atlético Gimnasia y Esgrima
+Club ID: cmx7fmrzf00799cf620290oq4
+
+Defensa
+Club ID: cmx7fmrzv008q9cf6sfur4ay1
+
+Gimnasia
+Club ID: cmx7fms0w00c19cf6sq55xe77
+
+Ind. Rivadavia
+Club ID: cmx7fms07009q9cf6jh4lbdrd
+
+Independiente
+Club ID: cmx7fms0000959cf6jq54wfwk
+
+San Lorenzo
+Club ID: cmx7fms1200cp9cf61ti2ejlk
+
+Sarmiento
+Club ID: cmx7fms2c00gy9cf63bbntenr
+
+Unión
+Club ID: cmx7fms0d00a89cf6y3zmxjp9
+
+Vélez Sarsfield
+Club ID: cmx7fmrzv008r9cf6fuoy775d
+
+Magyar Liga
+
+Ferencvárosi TC
+Club ID: cmx7fmrzn00809cf6wgjpsh8r
+
+Metropolitan Division
+
+AGF
+Club ID: cmx7fms05009k9cf61o2ex7io
+
+Lyngby BK
+Club ID: cmx7fms2s00ig9cf6e8ifz0pg
+
+Odense BK
+Club ID: cmx7fms2600gn9cf6tz6a88oc
+
+MLS
+
+Chicago Fire FC
+Club ID: cmx7fmry400389cf6ojmqpjsf
+
+Colorado Rapids
+Club ID: cmx7fms0k00ar9cf69w6cthhe
+
+Columbus Crew
+Club ID: cmx7fmrzg007c9cf6o3zhpdqk
+
+Houston Dynamo
+Club ID: cmx7fms0f00ae9cf66ys2pga1
+
+New York City FC
+Club ID: cmx7fmrzr008f9cf6cspv77gs
+
+Portland Timbers
+Club ID: cmx7fms0000969cf6mthexm16
+
+Red Bulls
+Club ID: cmx7fmrzy008w9cf6c2aitqq8
+
+SJ Earthquakes
+Club ID: cmx7fmrzz00909cf6pu662axw
+
+Sounders FC
+Club ID: cmx7fmrzo00839cf628svac6j
+
+Whitecaps FC
+Club ID: cmx7fmryt00579cf6ym8gdefb
+
+NWSL
+
+Angel City FC
+Club ID: cmx7fmryd003y9cf66imdk2bz
+
+Bay FC
+Club ID: cmx7fmryb003s9cf693iprdug
+
+Boston Legacy FC
+Club ID: cmx7fmryr00519cf6j0tgb4sg
+
+Chicago Stars FC
+Club ID: cmx7fmry0002x9cf6x919dsti
+
+Denver Summit FC
+Club ID: cmx7fmrxv002i9cf6hn9y7twe
+
+Gotham FC
+Club ID: cmx7fmrxt002d9cf6o69avexe
+
+Houston Dash
+Club ID: cmx7fmryi004d9cf6rr5zx90b
+
+KC Current
+Club ID: cmx7fmrxp00239cf6mdk3v3dg
+
+Orlando Pride
+Club ID: cmx7fmrxs00299cf68vcu30sz
+
+Portland Thorns
+Club ID: cmx7fmrxr00279cf6877kjnys
+
+Rac. Louisville
+Club ID: cmx7fmry7003h9cf638tl72wn
+
+San Diego Wave
+Club ID: cmx7fmry0002v9cf6ea640564
+
+Seattle Reign
+Club ID: cmx7fmryq00509cf6ej573nxd
+
+Utah Royals FC
+Club ID: cmx7fmrz6006e9cf6z02idl1i
+
+Washington Spirit
+Club ID: cmx7fmrxv002h9cf63ecomoih
+
+Ö. Bundesliga
+
+SC Austria
+Club ID: cmx7fms3k00ku9cf6u0s8xir7
+
+SK Sturm Graz
+Club ID: cmx7fms0i00ak9cf64qhdf0by
+
+SV Oberbank Ried
+Club ID: cmx7fms2z00j49cf6pu8cq3hx
+
+ROSHN Saudi League
+
+Al Ahli
+Club ID: cmx7fmry9003p9cf6uuj5nowb
+
+Al Diriyah
+Club ID: cmx7fmrz0005s9cf67qadfc6o
+
+Al Faisaly
+Club ID: cmx7fmrze00759cf6uz8qsmc8
+
+Al Hilal
+Club ID: cmx7fmrxz002s9cf6sbwleqhm
+
+Al Ittihad
+Club ID: cmx7fmryg00459cf6980uialb
+
+Al Khaleej
+Club ID: cmx7fmrza006s9cf6h7bx6duc
+
+Al Nassr
+Club ID: cmx7fmry300369cf6pirn03ee
+
+Neom
+Club ID: cmx7fmrz5006b9cf6s1t4mp2j
+
+Scottish Women's League
+
+Glasgow City FC
+Club ID: cmx7fms0i00al9cf6flo1g6ag
+
+Serie A
+
+Crotone
+Club ID: cmx92ufz3001rb0f6kx76anly
+
+Spezia
+Club ID: cmx92ufz2001nb0f6ahydsmb3
+
+Serie A Enilive
+
+Milano FC
+Club ID: cmx7fmrxt002b9cf6p23euc8t
+
+Serie BKT
+
+Carrarese Calcio
+Club ID: cmx7fms1u00fh9cf6dofgz5di
+
+Entella
+Club ID: cmx7fms2h00hh9cf6feq8s7wt
+
+L. R. Vicenza
+Club ID: cmx7fms2x00j09cf6rdyqxvpk
+
+SS Juve Stabia
+Club ID: cmx7fms2g00he9cf6njupockh
+
+SSE Airtricity Men's Premier Division
+
+Drogheda United
+Club ID: cmx7fms4900mh9cf6jirnnql9
+
+Galway United
+Club ID: cmx7fms4c00mn9cf6loxojhkc
+
+St. Pats
+Club ID: cmx7fms3c00kb9cf69haikt0e
+
+SUPERLIGA
+
+FC Corvinul 1921 Hunedoara
+Club ID: cmx7fms3i00kp9cf6ulejdthd
+
+FC Dinamo 1948
+Club ID: cmx7fms1s00fa9cf6ut5gmveb
+
+FC Petrolul
+Club ID: cmx7fms3f00kh9cf6qgnfiiqj
+
+FC Rapid 1923
+Club ID: cmx7fms2d00h29cf644xjpd96
+
+FC Univ. Cluj
+Club ID: cmx7fms1m00eo9cf662n5f32b
+
+Univ. Craiova
+Club ID: cmx7fms1600cv9cf60a2p0pzf
+
+Trendyol Süper Lig
+
+Amed Sportif Faaliyetler
+Club ID: cmx7fms0v00bx9cf6ktg7y2dq
+
+Başakşehir
+Club ID: cmx7fms03009e9cf6hm7hkdhk
+
+Çaykur Rizespor
+Club ID: cmx7fms1w00fp9cf6fciuxlij
+
+Çorum Futbol Kulübü
+Club ID: cmx7fms0l00aw9cf68bq4wks9
+
+Erzurumspor Futbol Kulübü
+Club ID: cmx7fms0w00c49cf6mdgdqi5j
+
+Gaziantep
+Club ID: cmx7fms0p00bc9cf6wyit69wz
+
+Ukrayina Liha
+
+Shakhtar Donetsk
+Club ID: cmx7fmrzo00859cf6lgaa6esn

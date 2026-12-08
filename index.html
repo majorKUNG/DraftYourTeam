@@ -1,0 +1,1832 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Majorazo</title>
+<meta name="theme-color" content="#071311">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Majorazo">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/assets/pwa-apple.png">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>⚽</text></svg>">
+<link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;700&family=Barlow:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<script type="module">import 'flag-icons/css/flag-icons.min.css';</script>
+<script>
+if ("serviceWorker" in navigator) {
+ window.addEventListener("load",()=>{
+  navigator.serviceWorker.register("/service-worker.js").catch(error=>console.error("Service worker registration failed:",error));
+ });
+}
+</script>
+</head><body><header id="top-bar" hidden></header><div id="app"></div><div id="achievement-notifications" aria-live="polite" aria-atomic="true"></div>
+<script type="module">
+import {
+ FORMATION_NAMES,
+ compatibleSlotIndexes,
+ fallbackSlotIndexes,
+ positionCodes,
+ slotsFor
+} from "./formation-positions.js";
+import { createPartySimulationRandom } from "./party-simulation-random.js";
+import { eligibleDraftClubs } from "./draft-clubs.js";
+import { CHAMPIONS_LEAGUE_ID, championsLeagueDraftClubs } from "./champions-league-data.js";
+import { simulateChampionsLeague } from "./champions-league.js";
+import { ACHIEVEMENTS, highestPartyPlacement, isAchievementCode, leagueAchievements, leagueIdFromAchievement, matchAchievements, recordGuestCompletedDraft, seasonAchievements, summarizeDraftStats } from "./achievement-rules.js";
+import clubEmblemMap from "./club-emblem-map.json";
+const DB={leagues:[],
+countries:["Sweden","England","Spain","Italy","Germany","France","Brazil","Argentina","Netherlands","Portugal","Norway","Denmark","USA","Other"],
+formations:FORMATION_NAMES,
+bots:["Alex_FC","MaraGol","TheGaffer","Ronnie9","SambaKing","NilsTV"]};
+const countryCodes={Sweden:"se",England:"gb",Spain:"es",Italy:"it",Germany:"de",France:"fr",Brazil:"br",Argentina:"ar",Netherlands:"nl",Portugal:"pt",Norway:"no",Denmark:"dk",USA:"us"};
+const leagueCountryCodes={
+ "1A Pro League":"be",
+ "3. Liga":"de",
+ Allsvenskan:"se",
+ "Arkema PL":"fr",
+ "Barclays WSL":"gb-eng",
+ "Brack Super League":"ch",
+ Bundesliga:"de",
+ "Bundesliga 2":"de",
+ CSL:"cn",
+ "EFL Championship":"gb-eng",
+ "EFL League One":"gb-eng",
+ "EFL League Two":"gb-eng",
+ Ekstraklasa:"pl",
+ Eliteserien:"no",
+ Eredivisie:"nl",
+ GPFBL:"de",
+ "Isuzu UTE A League":"au",
+ "K League 1":"kr",
+ "LALIGA EA SPORTS":"es",
+ "LALIGA HYPERMOTION":"es",
+ LPF:"ar",
+ "Liga BBVA MX":"mx",
+ "Liga F Moeve":"es",
+ "Liga Portugal":"pt",
+ "Ligue 1 McDonald's":"fr",
+ "Ligue 2 BKT":"fr",
+ MLS:"us",
+ "Metropolitan Division":"dk",
+ NWSL:"us",
+ "Premier League":"gb-eng",
+ "ROSHN Saudi League":"sa",
+ SUPERLIGA:"ro",
+ "Scottish Premiership":"gb-sct",
+ "Serie A Enilive":"it",
+ "Serie BKT":"it",
+ "Trendyol Süper Lig":"tr",
+ "Ö. Bundesliga":"at"
+};
+const $=s=>document.querySelector(s),app=$("#app"),R=a=>a[Math.random()*a.length|0],sh=a=>a.map(x=>[Math.random(),x]).sort((p,q)=>p[0]-q[0]).map(x=>x[1]);
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+let S={},user={},account=null,savedDraftProgress=null;
+let profileStats={streak:0,achievementCount:0,achievements:[]};
+let profileStatsReady=Promise.resolve();
+let profileStatsLoaded=false;
+const knownAchievements=new Set(),achievementQueue=[];
+let achievementPopupActive=false;
+let partyPollTimer=null;
+let partyAudioContext=null;
+let partyAudioResume=null;
+let topBarVisible=false;
+const PARTY_SESSION_KEY="fb_party_session";
+const PROFILE_STORAGE_KEY="fb_profile_stats";
+try{user=JSON.parse(localStorage.getItem("fb_user")||"{}")}catch(e){}
+function save(){try{localStorage.setItem("fb_user",JSON.stringify(user))}catch(e){}}
+function unlockPartyAudio(){
+ const AudioContextType=globalThis.AudioContext||globalThis.webkitAudioContext;
+ if(!AudioContextType)return;
+ try{
+  if(!partyAudioContext||partyAudioContext.state==="closed")partyAudioContext=new AudioContextType();
+  if(partyAudioContext.state==="suspended"&&!partyAudioResume){
+   partyAudioResume=partyAudioContext.resume().then(()=>{partyAudioResume=null;updatePartySoundButton()}).catch(error=>{partyAudioResume=null;console.warn("Could not enable party sounds:",error)});
+  }else updatePartySoundButton();
+ }catch(error){console.warn("Could not enable party sounds:",error)}
+}
+document.addEventListener("pointerdown",unlockPartyAudio,{once:true});
+document.addEventListener("keydown",unlockPartyAudio,{once:true});
+function updatePartySoundButton(){
+ const button=$("#party-sound");
+ if(button)button.hidden=partyAudioContext?.state==="running";
+}
+function partySoundButtonHTML(){
+ const supported=globalThis.AudioContext||globalThis.webkitAudioContext;
+ return supported&&partyAudioContext?.state!=="running"?`<button class="ghost" id="party-sound" type="button">Enable sounds</button>`:"";
+}
+function wirePartySoundButton(){
+ const button=$("#party-sound");
+ if(button)button.onclick=unlockPartyAudio;
+}
+function playPartySound(type){
+ if(!partyAudioContext)return;
+ if(partyAudioContext.state==="suspended"){unlockPartyAudio();return}
+ if(partyAudioContext.state!=="running")return;
+ const notes=type==="join"?[[659,0],[988,0.11]]:[[784,0],[1047,0.1]];
+ const now=partyAudioContext.currentTime;
+ try{
+  for(const [frequency,offset] of notes){
+   const oscillator=partyAudioContext.createOscillator(),gain=partyAudioContext.createGain(),start=now+offset;
+   oscillator.type="sine";oscillator.frequency.value=frequency;
+   gain.gain.setValueAtTime(0.0001,start);
+   gain.gain.exponentialRampToValueAtTime(0.055,start+0.025);
+   gain.gain.exponentialRampToValueAtTime(0.0001,start+0.19);
+   oscillator.connect(gain);gain.connect(partyAudioContext.destination);
+   oscillator.start(start);oscillator.stop(start+0.2);
+  }
+ }catch(error){console.warn("Could not play party sound:",error)}
+}
+function readPartySession(){
+ let saved;
+ try{
+  saved=sessionStorage.getItem(PARTY_SESSION_KEY);
+ }catch(error){console.error("Could not read the saved party session:",error);return null}
+ if(!saved)return null;
+ let session;
+ try{session=JSON.parse(saved)}
+ catch(error){console.error("Could not parse the saved party session:",error);clearPartySession();return null}
+ if(typeof session.code==="string"&&typeof session.token==="string")return session;
+ clearPartySession();
+ return null;
+}
+function savePartySession(code,token){
+ try{sessionStorage.setItem(PARTY_SESSION_KEY,JSON.stringify({code,token}));return null}
+ catch(error){console.error("Could not save the party session:",error);return "This browser could not save the room credentials, so reloading may disconnect you."}
+}
+function clearPartySession(){
+ try{sessionStorage.removeItem(PARTY_SESSION_KEY)}
+ catch(error){console.error("Could not clear the saved party session:",error)}
+}
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const flagForCode=code=>`<span class="fi fi-${code}" aria-hidden="true"></span>`;
+const flagForCountry=c=>countryCodes[c]?flagForCode(countryCodes[c]):`<span aria-hidden="true">🌐</span>`;
+const championsDifficultyOptions=[
+ ["all","All participating clubs"],
+ ["after-first","Exclude first qualifying round entrants"],
+ ["after-second","Exclude first and second qualifying round entrants"],
+ ["league-phase","Only direct league-phase entrants"]
+];
+const championsDifficultyHTML=value=>championsDifficultyOptions.map(([id,text])=>`<option value="${id}"${id===value?" selected":""}>${text}</option>`).join("");
+function readGuestProfileStats(){
+ try{
+  const saved=JSON.parse(localStorage.getItem(PROFILE_STORAGE_KEY)||"{}");
+  const completedDrafts={};
+  for(const mode of ["solo","party"]){
+   const ids=saved.completedDrafts?.[mode];
+   completedDrafts[mode]=Array.isArray(ids)?[...new Set(ids.filter(id=>typeof id==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)))]:[];
+  }
+  const draftDetails=saved.draftDetails&&typeof saved.draftDetails==="object"&&!Array.isArray(saved.draftDetails)?saved.draftDetails:{};
+  const draftCountIncomplete=Object.fromEntries(["solo","party"].map(mode=>[mode,
+   saved.draftStatsVersion===1?Boolean(saved.draftCountIncomplete?.[mode]):completedDrafts[mode].length>=5]));
+  return{
+   streak:Number.isInteger(saved.streak)&&saved.streak>0?saved.streak:0,
+   lastPlayedDate:typeof saved.lastPlayedDate==="string"?saved.lastPlayedDate:null,
+   achievements:Array.isArray(saved.achievements)?[...new Set(saved.achievements.filter(isAchievementCode))]:[],
+   completedDrafts,draftDetails,draftCountIncomplete,draftStatsVersion:1
+  };
+ }catch(error){console.error("Could not read local profile stats:",error);return{streak:0,lastPlayedDate:null,achievements:[],completedDrafts:{solo:[],party:[]},draftDetails:{},draftCountIncomplete:{solo:false,party:false},draftStatsVersion:1}}
+}
+function saveGuestProfileStats(stats){
+ try{localStorage.setItem(PROFILE_STORAGE_KEY,JSON.stringify(stats));return true}
+ catch(error){console.error("Could not save local profile stats:",error);setTopBarStatus("Profile stats could not be saved on this device.");return false}
+}
+function setTopBarStatus(message){
+ const status=$("#topbar-status");
+ if(status)status.textContent=message;
+}
+function showNextAchievement(){
+ if(achievementPopupActive||!achievementQueue.length)return;
+ achievementPopupActive=true;
+ const item=achievementQueue.shift(),container=$("#achievement-notifications");
+ container.innerHTML=`<article class="card achievement-card achievement-popup"><span class="achievement-card-icon" aria-hidden="true">${item.icon}</span><div class="achievement-card-copy"><span class="achievement-popup-label">Achievement unlocked</span><h2>${esc(item.title)}</h2><p class="mut">${esc(item.description)}</p></div></article>`;
+ const popup=container.firstElementChild;
+ requestAnimationFrame(()=>requestAnimationFrame(()=>{
+  popup.classList.add("achievement-popup-visible");
+  const reducedMotion=matchMedia("(prefers-reduced-motion: reduce)").matches;
+  setTimeout(()=>{
+   popup.classList.remove("achievement-popup-visible");
+   setTimeout(()=>{
+    container.innerHTML="";
+    achievementPopupActive=false;
+    showNextAchievement();
+   },reducedMotion?0:250);
+  },reducedMotion?2000:2250);
+ }));
+}
+function notifyAchievement(code){
+ if(knownAchievements.has(code))return;
+ if(!profileStatsLoaded){console.warn(`Could not display achievement ${code}: profile stats were not loaded.`);return}
+ const leagueId=leagueIdFromAchievement(code);
+ const league=leagueId&&(S.league?.id===leagueId?S.league:DB.leagues.find(item=>item.id===leagueId));
+ const item=ACHIEVEMENTS.find(item=>item.code===code)||(league?leagueAchievements([league])[0]:null);
+ if(!item){console.error(`Could not display achievement ${code}: details unavailable.`);return}
+ knownAchievements.add(code);
+ achievementQueue.push(item);
+ showNextAchievement();
+}
+function renderTopBar(){
+ const bar=$("#top-bar");
+ const username=account?.username||user.name;
+ if(!bar||!topBarVisible||!username)return;
+ bar.hidden=false;
+ bar.innerHTML=`<div class="topbar-inner"><div class="topbar-brand"><img src="/assets/logo.png" alt=""><span>MAJORAZO</span></div><div class="topbar-grid">
+ <div class="topbar-card card" aria-label="${profileStats.streak} day play streak"><span class="topbar-icon" aria-hidden="true">🔥</span><strong>${profileStats.streak}</strong></div>
+ <button class="topbar-card card" id="topbar-profile" type="button" aria-label="View profile for ${esc(username)}"><span class="topbar-flag">${flagForCountry(user.country)}</span><strong class="topbar-username">${esc(username)}</strong></button>
+ <button class="topbar-card card" id="topbar-home" type="button" aria-label="Home - leagues"><span class="topbar-icon" aria-hidden="true">🏠</span></button>
+ <button class="topbar-card card" id="topbar-achievements" type="button" aria-label="View achievements, ${profileStats.achievementCount} unlocked"><span class="topbar-icon" aria-hidden="true">🏆</span><strong>${profileStats.achievementCount}</strong></button>
+ </div></div><p id="topbar-status" class="mut" role="status" aria-live="polite"></p>`;
+ $("#topbar-home").onclick=()=>{
+  if(partyPollTimer)clearInterval(partyPollTimer);
+  partyPollTimer=null;S={mode:"solo"};leagues();
+ };
+ $("#topbar-achievements").onclick=()=>{void showAchievements()};
+ $("#topbar-profile").onclick=()=>{void showProfile()};
+}
+function guestStatistics(stats){
+ const drafts=["solo","party"].flatMap(mode=>stats.completedDrafts[mode].map(id=>({mode,...stats.draftDetails[id]})));
+ return{...summarizeDraftStats(drafts),draftCountIncomplete:stats.draftCountIncomplete};
+}
+async function showProfile(){
+ if(document.querySelector(".profile-dialog"))return;
+ let statistics;
+ try{
+  statistics=account?(await apiGet("/api/profile")).statistics:guestStatistics(readGuestProfileStats());
+  if(!statistics||!Array.isArray(statistics.mostPlayedWith))throw new Error("Profile statistics are unavailable.");
+ }catch(error){
+  console.error("Could not load profile statistics:",error);
+  setTopBarStatus(`Profile statistics could not be loaded: ${error.message}`);
+  return;
+ }
+ if(document.querySelector(".profile-dialog"))return;
+ const username=account?.username||user.name;
+ const draftCount=mode=>`${esc(statistics[`${mode}Drafts`])}${statistics.draftCountIncomplete?.[mode]?"+":""}`;
+ const partners=statistics.mostPlayedWith.length?statistics.mostPlayedWith.map(item=>`${esc(item.name)} (${esc(item.count)})`).join(", "):"No party partners recorded yet.";
+ const dialog=document.createElement("dialog");
+ dialog.className="achievements-dialog profile-dialog";
+ dialog.setAttribute("aria-labelledby","profile-title");
+ const metrics=[
+  ["soloDrafts","Solo Drafts",draftCount("solo")],["soloWins","Solo Wins",esc(statistics.soloWins)],
+  ["partyDrafts","Party Drafts",draftCount("party")],["partyLeagueWins","Party Wins (League)",esc(statistics.partyLeagueWins)],
+  ["partyHighestWins","Party Wins (Highest placement)",esc(statistics.partyHighestWins)]
+ ];
+ let currentView="profile";
+ const notifications=$("#achievement-notifications");
+ const setContent=html=>{
+  if(notifications.parentNode===dialog)document.body.appendChild(notifications);
+  dialog.innerHTML=html;
+  if(dialog.open)dialog.appendChild(notifications);
+ };
+ const closeButton=()=>{dialog.querySelector("[data-close-profile]").onclick=()=>dialog.close()};
+ const renderProfile=()=>{
+  currentView="profile";
+  setContent(`<div class="achievement-dialog-header"><div><h1 id="profile-title">${esc(username)}</h1><p class="mut">Your draft statistics · Select a statistic for the top 10</p></div><button class="ghost" type="button" data-close-profile>Close</button></div><div class="profile-stats">${metrics.map(([key,label,value])=>`<button type="button" class="card profile-stat profile-stat-button" data-leaderboard="${key}" aria-label="${label}: ${value}. View top 10"><span>${label}</span><strong>${value} <span aria-hidden="true">›</span></strong></button>`).join("")}<div class="card profile-stat"><span>Most played with</span><strong>${partners}</strong></div><p class="mut profile-stats-note">${account?"Historical party games were matched by name, not verified account identity. ":""}Older statistics may be incomplete. Highest placement requires at least two managers.</p></div>`);
+  closeButton();
+  dialog.querySelectorAll("[data-leaderboard]").forEach(button=>button.onclick=()=>{void showLeaderboard(button.dataset.leaderboard)});
+ };
+ const showLeaderboard=async metric=>{
+  const definition=metrics.find(item=>item[0]===metric);
+  if(!definition)return;
+  const view=Symbol(metric);currentView=view;
+  setContent(`<div class="achievement-dialog-header"><div><h1 id="profile-title">${definition[1]}</h1><p class="mut">Top 10 registered accounts</p></div><button class="ghost" type="button" data-close-profile>Close</button></div><div class="leaderboard-content"><button class="ghost" type="button" data-back-profile>Back to statistics</button><div class="leaderboard-results" role="status" aria-live="polite">Loading leaderboard…</div></div>`);
+  closeButton();
+  dialog.querySelector("[data-back-profile]").onclick=()=>{renderProfile();dialog.querySelector(`[data-leaderboard="${metric}"]`).focus()};
+  dialog.querySelector("[data-back-profile]").focus();
+  const results=dialog.querySelector(".leaderboard-results");
+  try{
+   const data=await apiGet(`/api/leaderboard?metric=${encodeURIComponent(metric)}`);
+   if(currentView!==view||!dialog.open)return;
+   if(data.metric!==metric||!Array.isArray(data.entries)||data.entries.length>10||data.entries.some(item=>
+    typeof item.username!=="string"||(item.country!==null&&typeof item.country!=="string")||!Number.isInteger(item.amount)||item.amount<0))throw new Error("Leaderboard data is invalid.");
+   results.innerHTML=data.entries.length?`<ol class="leaderboard-list">${data.entries.map(item=>`<li class="card leaderboard-entry"><span class="leaderboard-name"><span role="img" aria-label="${esc(item.country||"Country unknown")}">${flagForCountry(item.country)}</span><span>${esc(item.username)}</span></span><strong>${item.amount}</strong></li>`).join("")}</ol><p class="mut profile-stats-note">Historical party results and some country flags are based on name matches and may be incomplete.</p>`:'<p class="mut">No registered accounts yet.</p>';
+  }catch(error){
+   if(currentView!==view||!dialog.open)return;
+   console.error("Could not load leaderboard:",error);
+   results.textContent=`Leaderboard could not be loaded: ${error.message}`;
+  }
+ };
+ renderProfile();
+ document.body.appendChild(dialog);
+ dialog.addEventListener("click",event=>{if(event.target===dialog)dialog.close()});
+ dialog.addEventListener("close",()=>{document.body.appendChild($("#achievement-notifications"));dialog.remove()},{once:true});
+ dialog.showModal();
+ dialog.appendChild($("#achievement-notifications"));
+}
+async function showAchievements(){
+ let achievements,availableLeagues;
+ try{
+  availableLeagues=await apiGet("/api/leagues");
+  if(account){
+   profileStats=await apiGet("/api/profile");
+   achievements=profileStats.achievements;
+  }else{
+   achievements=readGuestProfileStats().achievements;
+  }
+  if(!Array.isArray(achievements))throw new Error("Achievement data is unavailable.");
+  achievements.forEach(code=>knownAchievements.add(code));
+  profileStatsLoaded=true;
+ }catch(error){
+  setTopBarStatus(`Achievements could not be loaded: ${error.message}`);
+  return;
+ }
+ if(document.querySelector(".achievements-dialog"))return;
+ const unlocked=new Set(achievements);
+ const catalog=[...ACHIEVEMENTS,...leagueAchievements(availableLeagues)];
+ const unlockedCount=catalog.filter(item=>unlocked.has(item.code)).length;
+ const dialog=document.createElement("dialog");
+ dialog.className="achievements-dialog";
+ dialog.setAttribute("aria-labelledby","achievements-title");
+ const filters=[["all","All"],["account","Account"],["player","Player"],["team","Team"],["league","League"]];
+ dialog.innerHTML=`<div class="achievement-dialog-header"><div><h1 id="achievements-title">Achievements</h1><p class="mut">${unlockedCount} of ${catalog.length} unlocked</p></div><button class="ghost" type="button" data-close-achievements>Close</button></div><div class="achievement-filters" role="group" aria-label="Filter achievements">${filters.map(([value,label])=>`<button type="button" class="${value==="all"?"on":"ghost"}" data-achievement-filter="${value}" aria-pressed="${value==="all"}">${label}</button>`).join("")}</div><div class="achievement-grid"></div>`;
+ const filterButtons=dialog.querySelectorAll("[data-achievement-filter]");
+ const renderAchievements=category=>{
+  const grid=dialog.querySelector(".achievement-grid");
+  const visible=catalog.filter(item=>category==="all"||item.category===category);
+  const ordered=[...visible.filter(item=>unlocked.has(item.code)),...visible.filter(item=>!unlocked.has(item.code))];
+  grid.innerHTML=ordered.map(item=>{const earned=unlocked.has(item.code);return`<article class="card achievement-card ${earned?"achievement-unlocked":"achievement-locked"}"><span class="achievement-card-icon" aria-hidden="true">${item.icon}</span><div class="achievement-card-copy"><h2>${esc(item.title)}</h2><p class="mut">${esc(item.description)}</p></div><span class="achievement-status">${earned?"Unlocked":"Locked"}</span></article>`}).join("");
+  grid.scrollTop=0;
+  filterButtons.forEach(button=>{const active=button.dataset.achievementFilter===category;button.className=active?"on":"ghost";button.setAttribute("aria-pressed",String(active))});
+ };
+ filterButtons.forEach(button=>button.onclick=()=>renderAchievements(button.dataset.achievementFilter));
+ renderAchievements("all");
+ document.body.appendChild(dialog);
+ dialog.querySelector("[data-close-achievements]").onclick=()=>dialog.close();
+ dialog.addEventListener("click",event=>{if(event.target===dialog)dialog.close()});
+ dialog.addEventListener("close",()=>{document.body.appendChild($("#achievement-notifications"));dialog.remove()},{once:true});
+ dialog.showModal();
+ dialog.appendChild($("#achievement-notifications"));
+}
+function hideTopBar(){
+ topBarVisible=false;
+ const bar=$("#top-bar");
+ if(bar){bar.hidden=true;bar.innerHTML=""}
+}
+function loadProfileStats(){
+ profileStatsReady=(async()=>{
+  if(!account){
+   const stats=readGuestProfileStats();
+   profileStats={streak:stats.streak,achievementCount:stats.achievements.length,achievements:stats.achievements};
+  }else{
+   try{profileStats=await apiGet("/api/profile")}
+   catch(error){
+    console.error("Could not load profile stats:",error);
+    setTopBarStatus(`Profile stats could not be loaded: ${error.message}`);
+    return;
+   }
+  }
+  profileStats.achievements.forEach(code=>knownAchievements.add(code));
+  profileStatsLoaded=true;
+  renderTopBar();
+ })();
+ return profileStatsReady;
+}
+async function recordPlay(){
+ await profileStatsReady;
+ if(!account){
+  const stats=readGuestProfileStats(),today=new Date().toISOString().slice(0,10);
+  let newStreakAchievement=false;
+  if(stats.lastPlayedDate!==today){
+   const yesterday=new Date(`${today}T00:00:00.000Z`);
+   yesterday.setUTCDate(yesterday.getUTCDate()-1);
+   stats.streak=stats.lastPlayedDate===yesterday.toISOString().slice(0,10)?stats.streak+1:1;
+   stats.lastPlayedDate=today;
+   if(stats.streak>=7&&!stats.achievements.includes("streak_7_days")){stats.achievements.push("streak_7_days");newStreakAchievement=true}
+   if(!saveGuestProfileStats(stats))return;
+  }
+  profileStats={streak:stats.streak,achievementCount:stats.achievements.length,achievements:stats.achievements};
+  renderTopBar();
+  if(newStreakAchievement)notifyAchievement("streak_7_days");
+  return;
+ }
+ try{
+  profileStats=await apiPost("/api/activity/play");
+  renderTopBar();
+  if(profileStats.achievements.includes("streak_7_days"))notifyAchievement("streak_7_days");
+ }catch(error){
+  console.error("Could not record play activity:",error);
+  setTopBarStatus(`Play streak could not be updated: ${error.message}`);
+ }
+}
+async function unlockAchievement(code){
+ await profileStatsReady;
+ if(knownAchievements.has(code)||profileStats.achievements.includes(code))return;
+ if(!account){
+  const stats=readGuestProfileStats();
+  let unlocked=false;
+  if(!stats.achievements.includes(code)){
+   stats.achievements.push(code);
+   if(!saveGuestProfileStats(stats))return;
+   unlocked=true;
+  }
+  profileStats={streak:stats.streak,achievementCount:stats.achievements.length,achievements:stats.achievements};
+  renderTopBar();
+  if(unlocked)notifyAchievement(code);else knownAchievements.add(code);
+  return;
+ }
+ try{
+  profileStats=await apiPost("/api/achievements",{code});
+  renderTopBar();
+  if(profileStats.achievements.includes(code))notifyAchievement(code);
+ }catch(error){
+  console.error(`Could not save achievement ${code}:`,error);
+  setTopBarStatus(`Achievement could not be saved: ${error.message}`);
+ }
+}
+async function recordCompletedDraft(mode,draftId,companions){
+ if(!["solo","party"].includes(mode)||typeof draftId!=="string"||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(draftId)){
+  console.error("Could not record completed draft: invalid draft identity.");
+  setTopBarStatus("Completed draft could not be saved: invalid draft identity.");
+  return false;
+ }
+ await profileStatsReady;
+ const code=mode==="solo"?"five_solo_drafts":"five_party_drafts";
+ if(!account){
+  const stats=readGuestProfileStats();
+  const alreadyUnlocked=stats.achievements.includes(code);
+  recordGuestCompletedDraft(stats,mode,draftId);
+  if(mode==="party"&&Array.isArray(companions)&&!stats.draftDetails[draftId]?.companions){
+   stats.draftDetails[draftId]={...stats.draftDetails[draftId],companions};
+  }
+  if(!saveGuestProfileStats(stats))return false;
+  profileStats={streak:stats.streak,achievementCount:stats.achievements.length,achievements:stats.achievements};
+  renderTopBar();
+  if(!alreadyUnlocked&&stats.achievements.includes(code))notifyAchievement(code);
+  return true;
+ }
+ try{
+  profileStats=await apiPost("/api/activity/drafts",{mode,draftId,...(mode==="party"&&companions!==undefined?{companions}:{})});
+  renderTopBar();
+  if(profileStats.achievements.includes(code))notifyAchievement(code);
+  return true;
+ }catch(error){
+  console.error("Could not record completed draft:",error);
+  setTopBarStatus(`Completed draft could not be saved: ${error.message}`);
+  return false;
+ }
+}
+async function recordSeasonResult(mode,draftId,matchWins,leagueWon,partyHighest){
+ await profileStatsReady;
+ if(!account){
+  const stats=readGuestProfileStats();
+  if(!stats.completedDrafts[mode]?.includes(draftId)){
+   console.error("Could not record season result: completed draft not found.");
+   setTopBarStatus("Season results could not be saved: completed draft not found.");
+   return;
+  }
+  const previous=stats.draftDetails[draftId];
+  if(previous?.matchWins!==undefined&&(previous.matchWins!==matchWins||previous.leagueWon!==leagueWon||
+   (partyHighest!==undefined&&previous.partyHighest!==undefined&&previous.partyHighest!==partyHighest))){
+   console.error("Could not record season result: a different result was already saved.");
+   setTopBarStatus("Season results could not be saved: a different result was already recorded.");
+   return;
+  }
+  stats.draftDetails[draftId]={...previous,matchWins,leagueWon,...(partyHighest!==undefined?{partyHighest}:{})};
+  saveGuestProfileStats(stats);
+  return;
+ }
+ try{profileStats=await apiPost("/api/activity/results",{draftId,matchWins,leagueWon,...(partyHighest!==undefined?{partyHighest}:{})});renderTopBar()}
+ catch(error){
+  console.error("Could not record season result:",error);
+  setTopBarStatus(`Season results could not be saved: ${error.message}`);
+ }
+}
+const flagForPlayer=p=>{
+ const code=String(p.nationalityCode||"").toLowerCase();
+ return /^[a-z]{2}(?:-[a-z]{3})?$/.test(code)?flagForCode(code):`<span class="player-flag-missing" aria-label="Nationality unavailable">🌐</span>`;
+};
+const flagForLeague=l=>{
+ const code=l.countryCode?.toLowerCase()||leagueCountryCodes[l.name];
+ return code?flagForCode(code):`<span aria-label="International competition">🌐</span>`;
+};
+const clubBadge=(team,size=24)=>{
+ const emblem=team?.id?clubEmblemMap.clubs[team.id]?.emblemPath:null;
+ return emblem?`<img class="club-emblem" src="${esc(emblem)}" alt="" width="${size}" height="${size}">`:"";
+};
+const teamLabelHTML=(team,className="team-label",size=24)=>`<span class="${className}">${clubBadge(team,size)}<span>${esc(team.name)}</span></span>`;
+const draftRoundHeading=(round,club)=>{
+ return`<h2 class="draft-round-heading">Round ${round}/11 · ${clubBadge(club,32)}<span>${esc(club.name)}</span></h2>`;
+};
+const draftPickHeading=club=>`<h3>Pick a player<span class="draft-pick-club"> from ${teamLabelHTML(club,"team-label draft-pick-team",20)}</span></h3>`;
+const playerCache=new Map();
+async function apiGet(path,token){
+ const headers={Accept:"application/json"};
+ if(token)headers["x-room-token"]=token;
+ const response=await fetch(path,{headers,credentials:"same-origin"});
+ if(!response.ok){const error=new Error(`Request failed (${response.status}).`);error.status=response.status;throw error}
+ return response.json();
+}
+async function apiPost(path,body={},token){
+ const headers={Accept:"application/json","Content-Type":"application/json"};
+ if(token)headers["x-room-token"]=token;
+ const response=await fetch(path,{method:"POST",headers,body:JSON.stringify(body),credentials:"same-origin"});
+ const result=await response.json();
+ if(!response.ok)throw new Error(result.error||`Request failed (${response.status}).`);
+ return result;
+}
+async function apiDelete(path){
+ const response=await fetch(path,{method:"DELETE",headers:{Accept:"application/json"},credentials:"same-origin"});
+ const result=await response.json();
+ if(!response.ok)throw new Error(result.error||`Request failed (${response.status}).`);
+ return result;
+}
+async function playersForClub(clubId){
+ if(!playerCache.has(clubId)){
+  playerCache.set(clubId,apiGet(`/api/clubs/${encodeURIComponent(clubId)}/players`).catch(error=>{playerCache.delete(clubId);throw error}));
+ }
+ return playerCache.get(clubId);
+}
+const setCountryMenuOpen=open=>{
+ const menu=$("#country-options"),input=$("#co");
+ if(!menu||!input)return;
+ menu.hidden=!open;input.setAttribute("aria-expanded",String(open));
+};
+document.addEventListener("click",e=>{const picker=$("#country-picker");if(picker&&!picker.contains(e.target))setCountryMenuOpen(false)});
+
+/* ---- Screen 1: account + country ---- */
+function home(message=""){
+ hideTopBar();
+ const selectedCountry=DB.countries.includes(user.country)?user.country:DB.countries[0];
+ app.innerHTML=`<div class="auth-page"><img class="home-logo" src="/assets/logo.png" alt="Majorazo football logo"><div class="auth-heading"><span class="eyebrow">YOUR FOOTBALL. YOUR TEAM.</span><h1>Welcome to Majorazo</h1><p class="mut">Build your dream XI and take on the league.</p></div><div class="card auth-card">
+ ${account?`<p>Signed in as <b>${esc(account.username)}</b></p>`:`<label for="nm">Username</label><input id="nm" maxlength="24" autocomplete="username" value="${esc(user.name||"")}" placeholder="Username"><label for="pw">Password</label><input id="pw" type="password" minlength="8" maxlength="128" autocomplete="current-password" placeholder="At least 8 characters">`}
+ <label for="co">Country</label><div id="country-picker" class="country-picker">
+ <span id="country-flag">${flagForCountry(selectedCountry)}</span><input id="co" type="text" role="combobox" aria-autocomplete="none" aria-haspopup="listbox" aria-controls="country-options" aria-expanded="false" readonly value="${esc(selectedCountry)}"><span class="country-chevron" aria-hidden="true"></span>
+ <div id="country-options" class="country-menu" role="listbox" aria-label="Country options" hidden>${DB.countries.map((c,i)=>`<div id="country-option-${i}" class="country-option" role="option" tabindex="-1" data-country="${esc(c)}" aria-selected="${c==selectedCountry}">${flagForCountry(c)}<span>${esc(c)}</span></div>`).join("")}</div></div>
+ <div class="row">${account?`<button id="go" type="button">Continue</button><button class="ghost" id="logout" type="button">Log out</button>`:`<button id="login" type="button">Login</button><button class="ghost" id="register" type="button">Register</button><button class="ghost" id="guest" type="button">Continue as guest</button>`}</div><p class="mut" id="msg" role="status">${esc(message)}</p></div>
+ ${account?`<div id="saved-draft"></div>`:""}<p class="auth-footer"><a class="formations-link" href="/formations">Preview formations</a><a class="formations-link" href="/league-teams">League Teams</a></p></div>`;
+ const picker=$("#country-picker"),input=$("#co"),menu=$("#country-options"),options=Array.from(document.querySelectorAll(".country-option"));
+ const activeIndex=()=>Math.max(0,options.findIndex(option=>option.getAttribute("aria-selected")==="true"));
+ const openMenu=()=>{setCountryMenuOpen(true);options[activeIndex()].focus()};
+ const selectCountry=option=>{
+  const country=option.dataset.country;
+  input.value=country;$("#country-flag").innerHTML=flagForCountry(country);
+  options.forEach(item=>item.setAttribute("aria-selected",String(item===option)));
+  setCountryMenuOpen(false);input.focus();
+ };
+ picker.onclick=e=>{
+  if(e.target.closest(".country-option"))return;
+  if(e.target.closest(".country-menu"))return;
+  if(menu.hidden)openMenu();else setCountryMenuOpen(false);
+ };
+ picker.onfocusout=e=>{if(!picker.contains(e.relatedTarget))setCountryMenuOpen(false)};
+ input.onkeydown=e=>{
+  if(["ArrowDown","ArrowUp","Enter"," "].includes(e.key)){e.preventDefault();openMenu()}
+  if(e.key==="Escape")setCountryMenuOpen(false);
+ };
+ menu.onkeydown=e=>{
+  const current=options.indexOf(e.target.closest(".country-option"));
+  if(e.key==="Escape"){e.preventDefault();setCountryMenuOpen(false);input.focus();return}
+  if(["ArrowDown","ArrowUp","Home","End"].includes(e.key)){
+   e.preventDefault();
+   const next=e.key==="Home"?0:e.key==="End"?options.length-1:(current+(e.key==="ArrowDown"?1:-1)+options.length)%options.length;
+   options[next].focus();
+  }
+  if(e.key==="Enter"||e.key===" "){e.preventDefault();if(current>=0)selectCountry(options[current])}
+ };
+ options.forEach(option=>option.onclick=()=>selectCountry(option));
+ const continueToLeagues=async()=>{
+  const name=account?account.username:$("#nm").value.trim();
+  if(!name){$("#msg").textContent="Enter a username to continue.";return}
+  const country=$("#co").value,button=account?$("#go"):$("#guest");
+  if(account){
+   button.disabled=true;
+   try{await apiPost("/api/profile/country",{country});account={...account,country}}
+   catch(error){console.error("Could not save account country:",error);$("#msg").textContent=`Country could not be saved: ${error.message}`;button.disabled=false;return}
+  }
+  user={...user,name,country};save();S={mode:"solo"};leagues();
+ };
+ if($("#go"))$("#go").onclick=continueToLeagues;
+ if($("#guest"))$("#guest").onclick=continueToLeagues;
+ const submitAccount=async action=>{
+  const button=$(`#${action}`);
+  button.disabled=true;
+  try{
+   const result=await apiPost(`/api/auth/${action}`,{username:$("#nm").value.trim(),password:$("#pw").value});
+   account=result.user;
+   knownAchievements.clear();
+   profileStatsLoaded=false;
+   profileStats={streak:0,achievementCount:0,achievements:[]};
+   user={...user,name:account.username,country:$("#co").value};
+   save();S={mode:"solo"};home();
+  }catch(error){$("#msg").textContent=error.message;button.disabled=false}
+ };
+ if($("#login"))$("#login").onclick=()=>submitAccount("login");
+ if($("#register"))$("#register").onclick=()=>submitAccount("register");
+ if($("#logout"))$("#logout").onclick=async()=>{
+  const button=$("#logout");button.disabled=true;
+  try{
+   await apiPost("/api/auth/logout");
+   account=null;knownAchievements.clear();profileStatsLoaded=false;profileStats={streak:0,achievementCount:0,achievements:[]};savedDraftProgress=null;S={mode:"solo"};home("You are signed out.");
+  }catch(error){$("#msg").textContent=error.message;button.disabled=false}
+ };
+ if(account)loadSavedDraftOffer();
+}
+/* ---- Screen 2: leagues + solo/party filter ---- */
+async function leagues(){
+ if(partyPollTimer)clearInterval(partyPollTimer);
+ const mode=S.mode||"solo";
+ S={mode};
+ topBarVisible=true;
+ renderTopBar();
+ loadProfileStats();
+ app.innerHTML=`<div class="league-hero"><span class="eyebrow">YOUR NEXT MATCH STARTS HERE</span><h1>Build your dream team.</h1><p class="mut">Choose your mode, pick a league and make every selection count.</p></div><div class="mode-heading"><h3>Select mode</h3><span class="mut">Play your way</span></div>
+ <div class="row mode-controls">
+ <button id="m1" class="${S.mode=="solo"?"on":"ghost"}">Solo</button><button id="m2" class="${S.mode=="party"?"on":"ghost"}">Party</button>
+ <button class="ghost" id="chg">Change name</button></div><div id="league-content"><p class="mut">Loading leagues…</p></div>`;
+ $("#m1").onclick=()=>{S.mode="solo";leagues()};$("#m2").onclick=()=>{S.mode="party";leagues()};$("#chg").onclick=home;
+ try{
+  DB.leagues=await apiGet(S.mode==="party"?"/api/rooms/leagues":"/api/leagues");
+ }catch(error){
+  const message=S.mode==="party"?"Could not load leagues or rooms.":"Could not load leagues.";
+  $("#league-content").innerHTML=`<p class="mut">${message} Start the app with <code>npm run dev</code> and check the database API.</p>`;
+  console.error("Could not load leagues:",error);
+  return;
+ }
+ DB.leagues=DB.leagues.filter(l=>l.clubCount>11);
+ if(S.mode==="party"){
+  partyRoomsPage();
+  await refreshPartyRooms();
+  partyPollTimer=setInterval(()=>refreshPartyRooms(),3000);
+  return;
+ }
+ $("#league-content").innerHTML=`<div class="section-heading"><div><span class="eyebrow">THE COMPETITION</span><h2>Select league</h2></div><span class="mut">Find your next challenge</span></div><button class="card pick league-card" id="champions-league" type="button"><span class="league-flag">🌍</span><span class="league-card-copy"><b>Champions League</b><span class="mut">2026/2027 · Qualifiers to final</span></span><span class="league-card-arrow" aria-hidden="true">→</span></button><div class="league-controls"><input id="league-search" type="search" placeholder="Search leagues" aria-label="Search leagues"><select id="league-season" aria-label="Filter leagues by year or season"><option value="all">All years</option></select></div><div id="L"></div><p class="mut" id="league-error" role="status"></p>`;
+ $("#champions-league").onclick=async()=>{
+  const button=$("#champions-league");button.disabled=true;
+  $("#league-error").textContent="Loading Champions League clubs…";
+  try{S.league=await apiGet(`/api/competitions/${CHAMPIONS_LEAGUE_ID}`);rules(1)}
+  catch(error){$("#league-error").textContent=`Could not load Champions League clubs: ${error.message}`;button.disabled=false}
+ };
+ if(!DB.leagues.length){$("#L").innerHTML="<p class=\"mut\">No leagues have enough clubs for a tournament.</p>";return}
+ const topLeagueGroups=[
+  {label:"Premier League",names:["premier league"]},
+  {label:"Serie A",names:["serie a","serie a enilive"]},
+  {label:"La Liga EA Sports",names:["la liga ea sports","laliga ea sports"]},
+  {label:"Bundesliga",names:["bundesliga"]},
+  {label:"Ligue 1",names:["ligue 1","ligue 1 mcdonald's"]}
+ ];
+ const topLeagueGroup=league=>topLeagueGroups.find(group=>group.names.includes(league.name.toLowerCase()));
+ const seasonLabel=league=>String(league.season||"Season unavailable");
+ const seasonYear=season=>{const match=String(season||"").match(/\d{4}/);return match?Number(match[0]):0};
+ const compareSeasons=(a,b)=>seasonYear(b)-seasonYear(a)||String(b||"").localeCompare(String(a||""));
+ const seasons=[...new Set(DB.leagues.map(league=>league.season).filter(Boolean))].sort(compareSeasons);
+ $("#league-season").innerHTML=`<option value="all">All years</option>${seasons.map(season=>`<option value="${esc(season)}">${esc(season)}</option>`).join("")}`;
+ $("#league-season").value=seasons[0]||"all";
+ const renderLeagues=()=>{
+  const query=$("#league-search").value.trim().toLowerCase();
+  const selectedSeason=$("#league-season").value;
+  const availableLeagues=DB.leagues.filter(league=>selectedSeason==="all"||league.season===selectedSeason);
+  const matchesSearch=(league,label=league.name)=>!query||league.name.toLowerCase().includes(query)||label.toLowerCase().includes(query)||seasonLabel(league).toLowerCase().includes(query);
+  const leagueCard=(league,label)=>`<div class="card pick league-card" data-id="${esc(league.id)}"><span class="league-flag">${flagForLeague(league)}</span><div class="league-card-copy"><h3>${esc(label)}</h3><span class="mut">${esc(seasonLabel(league))} · ${league.clubCount} clubs</span></div><span class="league-card-arrow" aria-hidden="true">→</span></div>`;
+  const topCards=topLeagueGroups.map(group=>{
+   return availableLeagues.filter(league=>group.names.includes(league.name.toLowerCase())&&matchesSearch(league,group.label))
+    .sort((a,b)=>compareSeasons(a.season,b.season))
+    .map(league=>leagueCard(league,group.label)).join("");
+  }).join("");
+  const otherCards=availableLeagues.filter(league=>!topLeagueGroup(league)&&matchesSearch(league))
+   .sort((a,b)=>a.name.localeCompare(b.name)||compareSeasons(a.season,b.season))
+   .map(league=>leagueCard(league,league.name)).join("");
+  $("#L").innerHTML=[
+   topCards?`<section class="league-group"><h3 class="league-group-title">Top 5</h3>${topCards}</section>`:"",
+   otherCards?`<section class="league-group"><h3 class="league-group-title">Other leagues</h3>${otherCards}</section>`:""
+  ].join("")||"<p class=\"mut\">No matching leagues.</p>";
+  document.querySelectorAll("#L .pick").forEach(card=>card.onclick=async()=>{
+   const league=DB.leagues.find(l=>l.id===card.dataset.id);
+   if(!league)return;
+   document.querySelectorAll("#L .pick").forEach(item=>item.style.pointerEvents="none");
+   $("#league-error").textContent=`Loading clubs for ${league.name}…`;
+   try{
+    const clubs=await apiGet(`/api/leagues/${encodeURIComponent(league.id)}/clubs`);
+    if(!clubs.length){
+     $("#league-error").textContent="This league has no clubs with players.";
+     document.querySelectorAll("#L .pick").forEach(item=>item.style.pointerEvents="");
+     return;
+    }
+    S.league={...league,clubs};
+    $("#league-error").textContent="";
+    rules(1);
+   }catch(error){
+    $("#league-error").textContent=`Could not load clubs: ${error.message}`;
+    document.querySelectorAll("#L .pick").forEach(item=>item.style.pointerEvents="");
+   }
+  });
+ };
+ $("#league-search").oninput=renderLeagues;
+ $("#league-season").onchange=renderLeagues;
+ renderLeagues();
+}
+/* ---- Shared party rooms ---- */
+function partyRoomsPage(){
+ const saved=readPartySession();
+ $("#league-content").innerHTML=`${saved?`<div class="row"><button class="ghost" id="resume-room">Resume room ${esc(saved.code)}</button></div>`:""}<div class="row"><button id="create-room">Create room</button><button class="ghost" id="refresh-rooms">Hidden button</button></div><h2>Party Rooms</h2><div id="room-list" class="room-list"><p class="mut">Loading rooms…</p></div><p class="mut" id="party-error" role="status"></p><h2>Recent Games</h2><p class="mut">The 20 most recently completed party games.</p><div id="recent-game-list" class="room-list"><p class="mut">Loading recent games…</p></div><p class="mut" id="recent-game-error" role="status"></p>`;
+ if($("#resume-room"))$("#resume-room").onclick=resumeSavedPartyRoom;
+ $("#create-room").onclick=showCreateRoom;
+ $("#refresh-rooms").onclick=refreshPartyRooms;
+ refreshRecentGames();
+}
+async function refreshPartyRooms(){
+ const target=$("#room-list");
+ if(!target||S.mode!=="party")return;
+ try{
+  const rooms=await apiGet("/api/rooms");
+  if(!$("#room-list"))return;
+  $("#room-list").innerHTML=rooms.length?rooms.map(room=>`<div class="card room-card"><div><b>${room.locked?"🔒 ":""}${esc(room.code)}</b><span class="mut"> · ${esc(room.leagueMode==="host"?"Host picks league":room.leagueMode==="vote"?"Member vote":"Anarchy")} · ${room.memberCount}/${room.maxMembers}</span><div class="mut room-host">${flagForCountry(room.hostCountry)} ${esc(room.hostName)}</div></div><button class="ghost" data-room="${esc(room.code)}" ${room.memberCount>=room.maxMembers?"disabled":""}>Join</button></div>`).join(""):"<p class=\"mut\">No open rooms right now. Create one to get started.</p>";
+  document.querySelectorAll("[data-room]").forEach(button=>button.onclick=()=>{
+   const room=rooms.find(item=>item.code===button.dataset.room);
+   if(!room)return;
+   if(room.locked)showJoinRoom(room.code);else joinPartyRoom(room.code,"").catch(error=>{
+    const status=$("#party-error");
+    if(status)status.textContent=error.message;
+   });
+  });
+  const error=$("#party-error");
+  if(error)error.textContent="";
+ }catch(error){
+  const status=$("#party-error");
+  if(status)status.textContent=`Could not load rooms: ${error.message}`;
+ }
+}
+async function refreshRecentGames(){
+ const target=$("#recent-game-list");
+ if(!target)return;
+ try{
+  const games=await apiGet("/api/party-games");
+  if(!target.isConnected)return;
+  target.innerHTML=games.length?games.map(game=>`<div class="card room-card recent-game-card"><div><b>${esc(game.leagueName)}</b><span class="mut"> · ${esc(game.season||"Season unavailable")} · ${esc(game.formation)}</span><div class="mut room-host">${game.managerNames.map(name=>esc(name)).join(" · ")} · ${esc(new Date(game.completedAt).toLocaleString())}</div></div><button class="ghost" type="button" data-recent-game="${esc(game.id)}">View game</button></div>`).join(""):'<p class="mut">No completed party games yet.</p>';
+  target.querySelectorAll("[data-recent-game]").forEach(button=>button.onclick=()=>showRecentGame(button.dataset.recentGame));
+  const error=$("#recent-game-error");
+  if(error)error.textContent="";
+ }catch(error){
+  if(!target.isConnected)return;
+  target.innerHTML="";
+  const status=$("#recent-game-error");
+  if(status)status.textContent=`Could not load recent games: ${error.message}`;
+ }
+}
+async function showRecentGame(id){
+ const content=$("#league-content");
+ if(!content)return;
+ content.innerHTML='<h2>Recent Game</h2><p class="mut">Loading game details…</p>';
+ try{
+  const game=await apiGet(`/api/party-games/${encodeURIComponent(id)}`);
+  if(content.isConnected)renderRecentGame(game);
+ }catch(error){
+  if(!content.isConnected)return;
+  content.innerHTML=`<button class="ghost" id="recent-games-back" type="button">Back to Party Rooms</button><h2>Could not load game</h2><p class="mut" role="status">${esc(error.message)}</p>`;
+  $("#recent-games-back").onclick=partyRoomsPage;
+ }
+}
+function recentGameTeam(manager,formation){
+ const team={name:manager.name,human:1,slots:slotsFor(formation)};
+ for(const pick of manager.picks){
+  const slot=team.slots[pick.slotIndex];
+  if(slot)slot.p={...pick.player,pos:slot.pos,r:pick.player.overallRating-pick.ratingPenalty};
+ }
+ return team;
+}
+function recentGamePickFeed(manager){
+ const hasHistory=manager.picks.every(pick=>Number.isInteger(pick.round)&&pick.club);
+ const picks=hasHistory?[...manager.picks].sort((a,b)=>a.round-b.round):manager.picks;
+ const notice=hasHistory?"":'<p class="mut">Pick order and clubs were not saved for this game. Players are shown by formation position.</p>';
+ const cards=picks.map(pick=>pickChatCard({...pick.player,ratingPenalty:pick.ratingPenalty},manager.name,hasHistory?pick.club:null,hasHistory?pick.round:null)).join("");
+ return`<aside class="pick-chat" aria-label="Draft picks"><h3>Pick chat</h3>${notice}<div class="pick-chat-list">${cards}</div></aside>`;
+}
+function renderRecentGame(game){
+ let tab="table";
+ const draw=()=>{
+  const selectedManager=Number(tab);
+  const team=Number.isInteger(selectedManager)?game.userTeams[selectedManager]:null;
+  const table=`<h2>${game.leagueName==="Champions League"?"Final competition ranking":"Final table"}</h2><div class="card"><table><tr><th>#</th><th>Club</th><th>P</th><th>W</th><th>D</th><th>L</th><th>GD</th><th>Pts</th></tr>${game.standings.map((item,index)=>`<tr class="${item.isManager?"me":""}"><td>${index+1}</td><td>${item.isManager?`${flagForCountry(item.country)} `:""}${esc(item.name)}</td><td>${item.played}</td><td>${item.wins}</td><td>${item.draws}</td><td>${item.losses}</td><td>${item.goalsFor-item.goalsAgainst}</td><td><b>${item.points}</b></td></tr>`).join("")}</table></div>`;
+  const tabs=`<div class="tabs"><button class="${tab==="table"?"on":"ghost"}" data-recent-tab="table" type="button">Table</button>${game.userTeams.map((manager,index)=>`<button class="${tab===String(index)?"on":"ghost"}" data-recent-tab="${index}" type="button">${esc(manager.name)}’s XI</button>`).join("")}</div>`;
+  $("#league-content").innerHTML=`<button class="ghost" id="recent-games-back" type="button">Back to Party Rooms</button><h1>${esc(game.leagueName)}</h1><p class="mut">${esc(game.season||"Season unavailable")} · ${esc(game.formation)} · Room ${esc(game.roomCode)} · Completed ${esc(new Date(game.completedAt).toLocaleString())}</p>${tabs}<div id="recent-game-view">${team?`<h2>${esc(team.name)} · ${esc(game.formation)} · rating ${team.rating.toFixed(1)}</h2><div class="draft-board">${pitchHTML(recentGameTeam(team,game.formation))}${recentGamePickFeed(team)}</div>`:table}</div>`;
+  $("#recent-games-back").onclick=partyRoomsPage;
+  document.querySelectorAll("[data-recent-tab]").forEach(button=>button.onclick=()=>{tab=button.dataset.recentTab;draw()});
+ };
+ draw();
+}
+function showCreateRoom(){
+ $("#league-content").innerHTML=`<h2>Create room</h2><form id="create-room-form" class="card room-form">
+ <label for="room-access">Room type</label><select id="room-access"><option value="open">Open · anyone can join</option><option value="private">Private · password protected</option></select>
+ <div id="room-password-wrap" hidden><label for="room-password">Room password</label><input id="room-password" type="password" minlength="4" maxlength="64" autocomplete="new-password" placeholder="At least 4 characters"></div>
+ <label for="league-mode">League selection</label><select id="league-mode"><option value="host">Host selects</option><option value="vote">Randomly select one member's choice</option><option value="anarchy">Anarchy · random available league</option></select>
+ <div class="row"><button type="submit">Create room</button><button class="ghost" type="button" id="cancel-create">Cancel</button></div><p class="mut" id="party-error" role="status"></p></form>`;
+ $("#room-access").onchange=()=>{$("#room-password-wrap").hidden=$("#room-access").value!=="private"};
+ $("#cancel-create").onclick=partyRoomsPage;
+ $("#create-room-form").onsubmit=async event=>{
+  event.preventDefault();
+  const button=event.currentTarget.querySelector('[type="submit"]');
+  button.disabled=true;
+  try{
+   const result=await apiPost("/api/rooms",{name:user.name,country:user.country,access:$("#room-access").value,password:$("#room-password").value,leagueMode:$("#league-mode").value});
+   await enterPartyRoom(result.room.code,result.token,result.room);
+  }catch(error){
+   $("#party-error").textContent=error.message;
+   button.disabled=false;
+  }
+ };
+}
+function showJoinRoom(code){
+ $("#league-content").innerHTML=`<h2>Join private room</h2><form id="join-room-form" class="card room-form"><p>Room <b>${esc(code)}</b></p><label for="join-password">Password</label><input id="join-password" type="password" maxlength="64" autocomplete="current-password" required><div class="row"><button type="submit">Join room</button><button class="ghost" type="button" id="cancel-join">Cancel</button></div><p class="mut" id="party-error" role="status"></p></form>`;
+ $("#cancel-join").onclick=partyRoomsPage;
+ $("#join-room-form").onsubmit=async event=>{
+  event.preventDefault();
+  const button=event.currentTarget.querySelector('[type="submit"]');
+  button.disabled=true;
+  try{await joinPartyRoom(code,$("#join-password").value)}
+  catch(error){$("#party-error").textContent=error.message;button.disabled=false}
+ };
+}
+async function joinPartyRoom(code,password){
+ const result=await apiPost(`/api/rooms/${encodeURIComponent(code)}/join`,{name:user.name,country:user.country,password});
+ await enterPartyRoom(result.room.code,result.token,result.room,true);
+}
+async function enterPartyRoom(code,token,room,joinedExisting=false){
+ if(partyPollTimer)clearInterval(partyPollTimer);
+ const persistenceWarning=savePartySession(code,token);
+ S.partyCode=code;S.partyToken=token;S.partyRevision=0;S.partyRoom=null;S.partyRefreshing=false;S.partyCompletionStarted=false;S.partyRenderFailed=false;S.partyFormationSpinPending=false;S.partyFormationAnimating=false;S.partySeenFormationSpinId=null;S.pendingPartyDraftRoom=null;S.partySelectedPlayerId=null;S.partyPickSubmitting=false;S.activityDraftRecorded=false;
+ topBarVisible=true;
+ renderTopBar();loadProfileStats();
+ await applyPartyRoom(room);
+ if(joinedExisting)playPartySound("join");
+ if(persistenceWarning&&$("#party-error"))$("#party-error").textContent=persistenceWarning;
+ partyPollTimer=setInterval(()=>refreshPartyRoom(),1000);
+}
+async function restoreAccountSession(){
+ let message="";
+ try{
+  const result=await apiGet("/api/auth/session");
+  account=result.user;
+  user={...user,name:account.username,...(DB.countries.includes(account.country)?{country:account.country}:{})};
+  save();
+ }catch(error){
+  account=null;
+  if(error.status!==401){
+   message=`Could not restore your sign-in: ${error.message}`;
+   console.error("Could not restore account session:",error);
+  }
+ }
+ return message;
+}
+async function showHomeFromSession(){
+ const message=await restoreAccountSession();
+ home(message);
+}
+async function loadSavedDraftOffer(){
+ const container=$("#saved-draft");
+ if(!account||!container)return;
+ container.innerHTML='<p class="mut">Checking for a saved draft…</p>';
+ try{
+  const result=await apiGet("/api/progress");
+  if(!container.isConnected||!account)return;
+  savedDraftProgress=result.snapshot;
+  if(!savedDraftProgress){
+   container.innerHTML='<p class="mut">No saved solo draft yet.</p>';
+   return;
+  }
+  const label=savedDraftProgress.round>11?"Draft complete · ready to simulate":`Round ${savedDraftProgress.round}/11`;
+  container.innerHTML=`<div class="card"><h2>Saved solo draft</h2><p class="mut">${esc(savedDraftProgress.leagueName||"League")} · ${esc(savedDraftProgress.season||"")} · ${label}</p><div class="row"><button id="resume-saved-draft" type="button">Resume draft</button><button class="ghost" id="discard-saved-draft" type="button">Discard</button></div><p class="mut" id="saved-draft-message" role="status"></p></div>`;
+  $("#resume-saved-draft").onclick=resumeSavedDraft;
+  $("#discard-saved-draft").onclick=async()=>{
+   const button=$("#discard-saved-draft");button.disabled=true;
+   try{
+    await apiDelete("/api/progress");
+    savedDraftProgress=null;
+    container.innerHTML='<p class="mut">No saved solo draft yet.</p>';
+   }catch(error){
+    const status=$("#saved-draft-message");
+    if(status)status.textContent=error.message;
+    button.disabled=false;
+   }
+  };
+ }catch(error){
+  if(container.isConnected)container.innerHTML=`<p class="mut">Could not load saved draft progress: ${esc(error.message)}</p>`;
+ }
+}
+async function resumeSavedPartyRoom(){
+ const saved=readPartySession();
+ if(!saved){await showHomeFromSession();return}
+ await restoreAccountSession();
+ if(partyPollTimer)clearInterval(partyPollTimer);
+ S={mode:"party",partyCode:saved.code,partyToken:saved.token,partyRevision:0,partyRoom:null,partyRefreshing:false,partyCompletionStarted:false,partyRenderFailed:false,partyFormationSpinPending:false,partyFormationAnimating:false,partySeenFormationSpinId:null,pendingPartyDraftRoom:null,partySelectedPlayerId:null,partyPickSubmitting:false,activityDraftRecorded:false};
+ topBarVisible=true;
+ renderTopBar();loadProfileStats();
+ app.innerHTML=`<h2>Reconnecting to room ${esc(saved.code)}</h2><p class="mut">Restoring your session…</p>`;
+ try{
+  DB.leagues=await apiGet("/api/rooms/leagues");
+  DB.leagues=DB.leagues.filter(league=>league.clubCount>11);
+  const room=await apiGet(`/api/rooms/${encodeURIComponent(saved.code)}`,saved.token);
+  if(room.stage==="draft"&&room.formationSpinId){
+   S.partySeenFormationSpinId=room.formationSpinId;
+  }
+  await applyPartyRoom(room);
+  partyPollTimer=setInterval(()=>refreshPartyRoom(),1000);
+ }catch(error){
+  if(error.status===403||error.status===404){
+   clearPartySession();
+   S={mode:"solo"};
+   await showHomeFromSession();
+   return;
+  }
+  app.innerHTML=`<h2>Could not reconnect to room ${esc(saved.code)}</h2><p class="mut">${esc(error.message||String(error))}</p><p class="mut">Your room credentials are saved in this tab. Retry when the app is available.</p><div class="row"><button id="retry-room">Retry</button><button class="ghost" id="rooms-page">Party Rooms</button></div>`;
+  $("#retry-room").onclick=resumeSavedPartyRoom;
+  $("#rooms-page").onclick=async()=>{S={mode:"party"};await leagues()};
+ }
+}
+async function refreshPartyRoom(){
+ if(!S.partyCode||S.partyRefreshing)return;
+ S.partyRefreshing=true;
+ try{
+  const room=await apiGet(`/api/rooms/${encodeURIComponent(S.partyCode)}`,S.partyToken);
+  if(room.revision!==S.partyRevision||S.partyRenderFailed)await applyPartyRoom(room);
+ }catch(error){
+  if(error.status===403||error.status===404||error.message.includes("Room not found")){
+   clearPartySession();
+   if(partyPollTimer)clearInterval(partyPollTimer);
+   partyPollTimer=null;
+   S={mode:"solo"};
+   await showHomeFromSession();
+   return;
+  }
+  const status=$("#party-error");
+  if(status)status.textContent=`Room update failed: ${error.message}`;
+ }finally{S.partyRefreshing=false}
+}
+async function applyPartyRoom(room){
+ if(S.partyRoom&&room.revision<S.partyRevision)return;
+ const previousRoom=S.partyRoom;
+ const knownMembers=previousRoom?(S.partyKnownMemberIds||new Set(previousRoom.members.map(member=>member.id))):new Set(room.members.map(member=>member.id));
+ if(previousRoom?.stage==="lobby"&&room.members.some(member=>!knownMembers.has(member.id)))playPartySound("join");
+ room.members.forEach(member=>knownMembers.add(member.id));
+ S.partyKnownMemberIds=knownMembers;
+ S.partyRevision=room.revision;S.partyRoom=room;
+ if(["draft","complete"].includes(room.stage)&&!S.activityDraftRecorded){
+  S.activityDraftRecorded=true;
+  void recordPlay();
+ }
+ if(room.stage!=="draft")S.partyTurnSoundKey=null;
+ const status=$("#party-error");if(status)status.textContent="";
+ try{
+  await renderPartyStage(room);
+  S.partyRenderFailed=false;
+ }catch(error){
+  S.partyRenderFailed=true;
+  throw error;
+ }
+}
+function partyRoomAction(action,body={}){
+ return apiPost(`/api/rooms/${encodeURIComponent(S.partyCode)}/${action}`,body,S.partyToken);
+}
+function renderPartyWaiting(room,message){
+ app.innerHTML=`<h2>Room ${esc(room.code)}</h2>${partySoundButtonHTML()}<p class="mut">${message}</p><div class="card">${room.members.map(member=>`<div class="pl">${flagForCountry(member.country)} <span>${esc(member.name)}${member.isHost?" · host":""}</span><span class="mut">${member.id===room.memberId?"you":"ready"}</span></div>`).join("")}</div><p class="mut" id="party-error" role="status"></p>`;
+ wirePartySoundButton();
+}
+function renderPartyLobby(room){
+ const host=room.members.find(member=>member.id===room.memberId)?.isHost;
+ const myChoice=room.members.find(member=>member.id===room.memberId)?.choiceLeagueId;
+ const currentHostLeague=$("#host-league")?.value;
+ const currentVoteLeague=$("#vote-league")?.value;
+ const hostLeague=room.selectedLeague?.id||currentHostLeague||"";
+ const voteLeague=myChoice||currentVoteLeague||"";
+ const membersVoted=room.members.filter(member=>member.choiceLeagueId).length;
+ const canStart=room.leagueMode==="host"?!!room.selectedLeague:room.leagueMode==="vote"?membersVoted===room.members.length:true;
+ const modeText=room.leagueMode==="host"?"The host chooses the league.":room.leagueMode==="vote"?"Everyone submits one choice; the host can start after all members have voted.":"A league is randomized from all available leagues when the host starts.";
+ app.innerHTML=`<div class="room-page-heading"><h2>Party lobby</h2><div class="row">${partySoundButtonHTML()}<button class="ghost" id="leave-room">Leave</button></div></div><p class="mut">Room <b>${esc(room.code)}</b> · ${room.locked?"🔒 Private":"Open"} · ${esc(modeText)}</p>
+ <div class="card">${room.members.map(member=>`<div class="pl">${flagForCountry(member.country)} <span>${esc(member.name)}${member.isHost?" · host":""}</span><span class="mut">${member.id===room.memberId?"you":"joined"}</span></div>`).join("")}</div>
+ ${room.leagueMode==="host"?`<div class="card"><b>Selected league:</b> ${room.selectedLeague?`${flagForLeague(room.selectedLeague)} ${esc(room.selectedLeague.name)} · ${esc(room.selectedLeague.season||"")}`:host?"The host has not chosen a league yet.":"Waiting for the host to choose a league."}</div>`:""}
+ ${room.leagueMode==="host"&&host?`<div class="card"><label for="host-league">Choose league</label><select id="host-league"><option value="">Select a league</option>${DB.leagues.map(league=>`<option value="${esc(league.id)}">${esc(league.name)} · ${esc(league.season||"Season unavailable")}</option>`).join("")}</select><button id="save-host-league">Set league</button></div>`:""}
+ ${room.leagueMode==="vote"?`<div class="card"><p>${membersVoted}/${room.members.length} members have chosen.</p><label for="vote-league">Your league choice</label><select id="vote-league"><option value="">Select a league</option>${DB.leagues.map(league=>`<option value="${esc(league.id)}">${esc(league.name)} · ${esc(league.season||"Season unavailable")}</option>`).join("")}</select><button id="submit-vote">Submit choice</button><div class="mut">${room.members.map(member=>`${flagForCountry(member.country)} ${esc(member.name)}: ${member.choiceLeagueId?"chosen":"not chosen"}`).join(" · ")}</div></div>`:""}
+ <div class="card"><label for="champions-difficulty">Champions League draft pool</label><select id="champions-difficulty" ${host?"":"disabled"}>${championsDifficultyHTML(room.championsDifficulty||"all")}</select><p class="mut">Applies only if Champions League is selected. There are no direct third qualifying round entrants.</p></div>
+ <p class="mut" id="party-error" role="status"></p>${host?`<button id="start-room" ${canStart?"":"disabled"}>Start session</button>`:"<p class=\"mut\">Waiting for the host to start the session.</p>"}`;
+ wirePartySoundButton();
+ if($("#host-league"))$("#host-league").value=hostLeague;
+ if($("#vote-league"))$("#vote-league").value=voteLeague;
+ $("#leave-room").onclick=async()=>{
+  try{await partyRoomAction("leave");clearPartySession();if(partyPollTimer)clearInterval(partyPollTimer);S={mode:"party"};leagues()}
+  catch(error){const status=$("#party-error");if(status)status.textContent=error.message}
+ };
+ if($("#save-host-league"))$("#save-host-league").onclick=async()=>{
+  try{await applyPartyRoom(await partyRoomAction("league",{leagueId:$("#host-league").value}))}
+  catch(error){$("#party-error").textContent=error.message}
+ };
+ if($("#submit-vote"))$("#submit-vote").onclick=async()=>{
+  try{await applyPartyRoom(await partyRoomAction("vote",{leagueId:$("#vote-league").value}))}
+  catch(error){$("#party-error").textContent=error.message}
+ };
+ if(host)$("#champions-difficulty").onchange=async event=>{
+  event.target.disabled=true;
+  try{await applyPartyRoom(await partyRoomAction("champions-difficulty",{difficulty:event.target.value}))}
+  catch(error){$("#party-error").textContent=error.message;event.target.disabled=false;event.target.value=room.championsDifficulty||"all"}
+ };
+ if($("#start-room"))$("#start-room").onclick=async()=>{
+  $("#start-room").disabled=true;
+  try{await applyPartyRoom(await partyRoomAction("start"))}
+  catch(error){$("#party-error").textContent=error.message;$("#start-room").disabled=false}
+ };
+}
+async function loadPartyLeague(room){
+ if(S.league?.id===room.selectedLeague.id)return;
+ if(room.selectedLeague.id===CHAMPIONS_LEAGUE_ID){
+  const competition=await apiGet(`/api/competitions/${CHAMPIONS_LEAGUE_ID}`);
+  if(S.partyRevision===room.revision)S.league=competition;
+  return;
+ }
+ const clubs=await apiGet(`/api/leagues/${encodeURIComponent(room.selectedLeague.id)}/clubs`);
+ if(S.partyRevision!==room.revision)return;
+ S.league={...room.selectedLeague,clubs};
+}
+async function renderPartyStage(room){
+ if(room.stage==="lobby"){renderPartyLobby(room);return}
+ if(room.stage==="rules"){
+  const host=room.members.find(member=>member.id===room.memberId)?.isHost;
+  if(host)rules(0);else renderPartyWaiting(room,"Waiting for the host to choose draft rules.");
+  return;
+ }
+ if(room.stage==="formation"){
+  const host=room.members.find(member=>member.id===room.memberId)?.isHost;
+  if(!room.formation){
+   if(host&&!S.partyFormationSpinPending){
+    S.partyFormationSpinPending=true;
+    try{
+     const spinning=await partyRoomAction("spin");
+     S.partyFormationSpinPending=false;
+     await applyPartyRoom(spinning);
+    }catch(error){
+     S.partyFormationSpinPending=false;
+     const status=$("#party-error");
+     if(status)status.textContent=error.message;
+     throw error;
+    }
+   }else if(!host)renderPartyWaiting(room,"Waiting for the host to start the formation carousel.");
+   return;
+  }
+  if(S.partySeenFormationSpinId!==room.formationSpinId)formation(room.formation,host,room.formationSpinId);
+  return;
+ }
+ if(room.stage==="draft"){
+  if(S.partyFormationAnimating){
+   S.pendingPartyDraftRoom=room;
+   return;
+  }
+  if(room.formationSpinId&&S.partySeenFormationSpinId!==room.formationSpinId){
+   S.pendingPartyDraftRoom=room;
+   formation(room.formation,false,room.formationSpinId);
+   return;
+  }
+  await renderPartyDraft(room);return
+ }
+ if(room.stage==="complete"){
+  if(S.partyCompletionStarted)return;
+  await loadPartyLeague(room);
+  if(S.partyRevision!==room.revision)return;
+  S.partyCompletionStarted=true;
+  S.form=room.formation;
+  S.teams=room.members.map(member=>partyTeam(room,member));
+  try{
+   const draftId=room.formationSpinId||room.simulationSeed;
+   if(S.partyDraftRecordedId!==draftId&&await recordCompletedDraft("party",draftId,room.members.filter(member=>member.id!==room.memberId).map(member=>member.name)))S.partyDraftRecordedId=draftId;
+   if(S.league.id===CHAMPIONS_LEAGUE_ID)await championsLeague();else await league();
+   if(partyPollTimer)clearInterval(partyPollTimer);
+  }catch(error){
+   S.partyCompletionStarted=false;
+   app.innerHTML=`<h2>Could not simulate the league</h2><p class="mut">${esc(error.message||String(error))}</p><p class="mut" id="party-error" role="status">Retrying…</p>`;
+   throw error;
+  }
+ }
+}
+function partyTeam(room,member){
+ const team={name:member.name,managerId:member.id,country:member.country,you:member.id===room.memberId,human:1,slots:slotsFor(room.formation)};
+ for(const pick of member.picks){
+  const slot=Number.isInteger(pick.slotIndex)?team.slots[pick.slotIndex]:team.slots.find(item=>item.pos===pick.slotPosition&&!item.p);
+  if(slot&&!slot.p)slot.p={...pick,pos:slot.pos,r:pick.overallRating-(pick.ratingPenalty||0)};
+ }
+ return team;
+}
+function pickChatCard(pick,managerName,club=null,round=null){
+  const positions=positionCodes(pick.position).join(" / ")||"POS";
+  const effectiveRating=pick.overallRating-(pick.ratingPenalty||0);
+  return`<div class="pick-chat-card"><span class="pick-chat-user">${round?`Round ${round} · `:""}${esc(managerName)} picked</span><span class="player-flag">${flagForPlayer(pick)}</span><span class="pick-chat-player">${esc(pick.name)}</span><span class="player-positions">${esc(positions)}</span><b class="player-rating">${esc(effectiveRating)}${pick.ratingPenalty?` <small class="pick-chat-penalty">-${pick.ratingPenalty}</small>`:""}</b>${club?teamLabelHTML(club,"team-label pick-chat-club",20):""}</div>`;
+}
+function partyPickFeed(room){
+ const cards=room.picks.map(pick=>{
+  const member=room.members.find(item=>item.id===pick.memberId);
+  return pickChatCard(pick,member?.name||"Manager");
+ }).join("");
+ return`<aside class="pick-chat" aria-label="Draft picks"><h3>Pick chat</h3><div id="pick-chat-list" class="pick-chat-list" role="log" aria-live="polite" aria-relevant="additions">${cards||`<p class="mut">No picks yet.</p>`}</div></aside>`;
+}
+function partyDraftBoard(team,room,selectedPlayer=null,outOfPosition=false){
+  return`<div class="draft-board">${pitchHTML(team,selectedPlayer,outOfPosition)}${partyPickFeed(room)}</div>`;
+}
+function partyDraftLeaveButtonHTML(){
+ return`<div class="row party-draft-actions"><button class="ghost" id="leave-party-draft">Leave</button></div>`;
+}
+function wirePartyDraftLeaveButton(){
+ const button=$("#leave-party-draft");
+ if(!button)return;
+ button.onclick=async()=>{
+  button.disabled=true;
+  try{
+   const result=await partyRoomAction("leave");
+   if(!result.closed)throw new Error("The party room was not disbanded.");
+   clearPartySession();
+   if(partyPollTimer)clearInterval(partyPollTimer);
+   partyPollTimer=null;
+   S={mode:"solo"};
+   home();
+  }catch(error){
+   const status=$("#party-error");
+   if(status)status.textContent=error.message;
+   button.disabled=false;
+  }
+ };
+}
+async function renderPartyDraft(room){
+ await loadPartyLeague(room);
+ if(S.partyRevision!==room.revision)return;
+ S.form=room.formation;
+ S.humans=room.members.map(member=>({name:member.name,you:member.id===room.memberId}));
+ S.teams=room.members.map(member=>partyTeam(room,member));
+ const mine=room.members.find(member=>member.id===room.memberId);
+ const myTeam=S.teams.find(team=>team.you);
+ if(mine.picks.length===11&&S.partyDraftRecordedId!==room.formationSpinId){
+  if(await recordCompletedDraft("party",room.formationSpinId,room.members.filter(member=>member.id!==room.memberId).map(member=>member.name)))S.partyDraftRecordedId=room.formationSpinId;
+ }
+ const finished=room.draftRule===1&&mine.picks.length>=11;
+ const myTurn=room.draftRule===1?!finished:room.currentTurnMemberId===room.memberId;
+ const pickingMember=room.members.find(member=>member.id===room.currentTurnMemberId);
+ const message=room.draftRule===1?"Your picks progress independently.":`Pick order: ${room.turnOrder.map(id=>room.members.find(member=>member.id===id)?.name||"Manager").join(" → ")}`;
+ if(finished){
+  S.partyTurnSoundKey=null;
+  S.partySelectedPlayerId=null;
+  app.innerHTML=`<h2>Your draft is complete</h2><p class="mut">Waiting for the other managers to finish their drafts.</p>${partyDraftBoard(myTeam,room)}<div class="card">${room.members.map(member=>`<div class="pl"><span>${esc(member.name)}${member.id===room.memberId?" · you":""}</span><span class="mut">${member.picks.length}/11</span></div>`).join("")}</div><p class="mut" id="party-error" role="status"></p>${partyDraftLeaveButtonHTML()}`;
+  wirePartyDraftLeaveButton();
+  $("#pick-chat-list").scrollTop=$("#pick-chat-list").scrollHeight;
+  return;
+ }
+ const club=room.currentClub;
+ if(!club)throw new Error("The draft has no current club.");
+ const roster=await playersForClub(club.id);
+ if(S.partyRevision!==room.revision)return;
+ const taken=new Set((room.draftRule===2?room.picks:mine.picks).map(pick=>pick.playerId));
+ let list=roster.filter(player=>!taken.has(player.id)&&compatibleSlotIndexes(myTeam.slots,player.position).length).sort((a,b)=>b.overallRating-a.overallRating);
+ const outOfPositionMode=list.length===0;
+ if(outOfPositionMode)list=roster.filter(player=>!taken.has(player.id)&&fallbackSlotIndexes(myTeam.slots,player.position).length).sort((a,b)=>b.overallRating-a.overallRating);
+ const selectedPlayer=myTurn?list.find(player=>player.id===S.partySelectedPlayerId):null;
+ if(!selectedPlayer)S.partySelectedPlayerId=null;
+ const selectedOutOfPosition=Boolean(selectedPlayer&&outOfPositionMode);
+ const pickOrder=room.draftRule===2?`Pick order: ${room.turnOrder.map(id=>room.members.find(member=>member.id===id)?.name||"Manager").join(" → ")}`:message;
+ app.innerHTML=`<div class="draft-header">${partySoundButtonHTML()}<span class="eyebrow">PARTY DRAFT · ${esc(S.form)}</span>${draftRoundHeading(room.round,club)}<p class="mut">${esc(pickOrder)} · ${esc(room.selectedLeague.name)}</p></div><div class="draft-layout party-draft-layout"><div class="draft-pitch-area">${pitchHTML(myTeam,selectedPlayer,selectedOutOfPosition)}</div><section class="draft-pool card">${room.draftRule===2?`<p class="turn-message"><b>${esc(pickingMember?.name||"A manager")} is picking a player.</b></p>`:""}<div class="draft-pool-heading"><div><span class="eyebrow">YOUR NEXT PICK</span>${draftPickHeading(club)}</div><span class="mut">${list.length} available</span></div><p class="mut" id="slot-prompt" role="status">${myTurn?(selectedPlayer?`Choose a highlighted position for ${esc(selectedPlayer.name)}${selectedOutOfPosition?"; the accepted penalty is -10 rating":""}.`:"Select a player to highlight eligible positions."):"Only the manager whose turn it is can choose a position."}</p><button class="ghost" id="cancel-slot-selection" ${selectedPlayer?"":"hidden"}>Cancel selection</button><div id="pl">${list.map(player=>`<div class="pl player-option ${myTurn?"ok":"waiting-player"} ${player.id===selectedPlayer?.id?"selected-player":""} ${outOfPositionMode?"out-of-position-option":""}" data-player="${esc(player.id)}"${myTurn?"":" aria-disabled=\"true\""}><span class="player-flag">${flagForPlayer(player)}</span><span class="player-name">${esc(player.name)}</span><span class="player-positions">${esc(positionCodes(player.position).join(" / ")||"POS")}</span>${outOfPositionMode?'<span class="out-of-position-label">-10 if accepted</span>':""}<b class="player-rating">${player.overallRating}</b></div>`).join("")||(outOfPositionMode?"<p>No unused players can fill the remaining positions.</p>":"<p>No available players match your open positions in this club.</p>")}</div></section>${partyPickFeed(room)}</div><p class="mut" id="party-error" role="status"></p>${partyDraftLeaveButtonHTML()}`;
+ wirePartySoundButton();
+ wirePartyDraftLeaveButton();
+ $("#pick-chat-list").scrollTop=$("#pick-chat-list").scrollHeight;
+ const turnKey=`${room.round}:${club.id}:${room.currentTurnMemberId||""}`;
+ if(myTurn&&turnKey!==S.partyTurnSoundKey)playPartySound("turn");
+ S.partyTurnSoundKey=myTurn?turnKey:null;
+ if(myTurn){
+  const clearSelection=()=>{
+   if(S.partyPickSubmitting)return;
+   S.partySelectedPlayerId=null;
+   document.querySelectorAll("#pl [data-player]").forEach(item=>item.classList.remove("selected-player"));
+   showSlotSelection(myTeam,null,null,clearSelection);
+  };
+  const submitPick=async(player,slotIndex,outOfPosition)=>{
+   if(S.partyPickSubmitting)return;
+   S.partyPickSubmitting=true;
+   S.partySelectedPlayerId=null;
+   try{await applyPartyRoom(await partyRoomAction("picks",{playerId:player.id,slotIndex,acceptOutOfPosition:outOfPosition}))}
+   catch(error){
+    S.partySelectedPlayerId=player.id;
+    await refreshPartyRoom();
+    const status=$("#party-error");
+    if(status)status.textContent=error.message;
+   }finally{S.partyPickSubmitting=false}
+  };
+  document.querySelectorAll("#pl [data-player]").forEach(row=>row.onclick=()=>{
+   if(S.partyPickSubmitting)return;
+   const player=list.find(item=>item.id===row.dataset.player);
+   if(!player)return;
+   if(S.partySelectedPlayerId===player.id){clearSelection();return}
+   if(outOfPositionMode&&!confirmOutOfPosition(player,myTeam))return;
+   S.partySelectedPlayerId=player.id;
+   document.querySelectorAll("#pl [data-player]").forEach(item=>item.classList.toggle("selected-player",item.dataset.player===player.id));
+   showSlotSelection(myTeam,player,slotIndex=>submitPick(player,slotIndex,outOfPositionMode),clearSelection,outOfPositionMode);
+  });
+  if(selectedPlayer)showSlotSelection(myTeam,selectedPlayer,slotIndex=>submitPick(selectedPlayer,slotIndex,selectedOutOfPosition),clearSelection,selectedOutOfPosition);
+ }
+}
+/* ---- Rules ---- */
+function rules(solo){
+ if(solo)S.humans=[{name:user.name,country:user.country,you:1}];
+ const champions=solo&&S.league&&S.league.id===CHAMPIONS_LEAGUE_ID;
+ app.innerHTML=`<h2>Draft rules</h2>${S.partyRoom?.selectedLeague?`<p class="mut">League: ${flagForLeague(S.partyRoom.selectedLeague)} ${esc(S.partyRoom.selectedLeague.name)} · ${esc(S.partyRoom.selectedLeague.season||"")}</p>`:""}${champions?`<div class="card"><label for="champions-difficulty">Champions League draft pool</label><select id="champions-difficulty">${championsDifficultyHTML(S.championsDifficulty||"all")}</select><p class="mut">There are no direct third qualifying round entrants; league phase includes only direct entrants.</p></div>`:""}<div class="card pick" data-r="1"><h3>${solo?"":"1 · "}Random clubs</h3><p>${solo?"Each of your picks comes from a random club.":"Each of your picks comes from your own random club. Draft independently without waiting for other managers."}</p></div>
+ ${solo?"":`<div class="card pick" data-r="2"><h3>2 · Shared club, random order</h3><p>Everyone gets the same random club each round, in a random pick order. Once a player is taken, he’s gone.</p></div>`}<p class="mut" id="party-error" role="status"></p>`;
+ document.querySelectorAll(".pick").forEach(e=>e.onclick=async()=>{
+  S.rule=+e.dataset.r;
+  if(champions)S.championsDifficulty=$("#champions-difficulty").value;
+  if(S.partyCode){
+   document.querySelectorAll(".pick").forEach(item=>item.style.pointerEvents="none");
+   try{await applyPartyRoom(await partyRoomAction("rule",{rule:S.rule}))}
+   catch(error){$("#party-error").textContent=error.message;document.querySelectorAll(".pick").forEach(item=>item.style.pointerEvents="")}
+  }else formation();
+ });
+}
+/* ---- Formation carousel ---- */
+function formation(selectedFormation,isPartyHost,spinId){
+ const isParty=!!S.partyCode;
+ const isHost=isParty&&isPartyHost;
+ const F=DB.formations,reps=12,tgt=selectedFormation?F.indexOf(selectedFormation):Math.floor(Math.random()*F.length);
+ if(tgt<0)throw new Error("The shared formation is not available.");
+ const target=F[tgt];
+ app.innerHTML=`<h2>Formation</h2>${S.partyRoom?.selectedLeague?`<p class="mut">${flagForLeague(S.partyRoom.selectedLeague)} ${esc(S.partyRoom.selectedLeague.name)} · ${esc(S.partyRoom.selectedLeague.season||"")}</p>`:""}<p class="mut" id="formation-status">Spinning for your formation…</p><div class="car"><div class="trk" id="trk"></div></div><p><button id="ok" disabled>Draft with <span id="fn">…</span></button></p><p class="mut" id="party-error" role="status"></p>`;
+ const track=$("#trk");
+ if(isParty){S.partyFormationAnimating=true;S.partySeenFormationSpinId=spinId}
+ track.innerHTML=Array(reps).fill(F).flat().map(f=>`<div class="fm">${f}</div>`).join("");
+ const w=150,cw=track.parentElement.clientWidth,idx=(reps-3)*F.length+tgt,end=-(idx*w+w/2-cw/2);
+ requestAnimationFrame(()=>{track.style.transition="transform 4.5s cubic-bezier(.12,.7,.1,1)";track.style.transform=`translateX(${end}px)`});
+ setTimeout(()=>{
+  S.form=target;$("#fn").textContent=target;
+  if(isParty){
+   S.partyFormationAnimating=false;
+   if(isHost){$("#formation-status").textContent="Formation selected. You can start the draft.";$("#ok").disabled=false}
+   else{$("#formation-status").textContent="Waiting for the host to start the draft."}
+   const pending=S.pendingPartyDraftRoom;
+   if(pending){S.pendingPartyDraftRoom=null;applyPartyRoom(pending).catch(error=>{S.partyRenderFailed=true;const status=$("#party-error");if(status)status.textContent=error.message})}
+  }else $("#ok").disabled=false;
+ },4600);
+ $("#ok").onclick=async()=>{
+  if(!isParty){draft();return}
+  if(!isHost)return;
+  $("#ok").disabled=true;
+  try{await applyPartyRoom(await partyRoomAction("formation",{formation:target}))}
+  catch(error){$("#party-error").textContent=error.message;$("#ok").disabled=false}
+ };
+}
+/* ---- Squad helpers ---- */
+function place(t,pl,slotIndex,ratingPenalty=0){
+ const available=compatibleSlotIndexes(t.slots,pl.position);
+ const targetIndex=slotIndex===undefined?available[0]:slotIndex;
+ if(!Number.isInteger(targetIndex))return false;
+ if(ratingPenalty===0&&!available.includes(targetIndex))return false;
+ if(ratingPenalty===10&&!fallbackSlotIndexes(t.slots,pl.position).includes(targetIndex))return false;
+ if(ratingPenalty!==0&&ratingPenalty!==10)return false;
+ const slot=t.slots[targetIndex];
+ slot.p={...pl,pos:slot.pos,r:pl.overallRating-ratingPenalty,ratingPenalty};
+ return true;
+}
+function pitchHTML(t,selectingPlayer=null,outOfPosition=false){
+ const choices=selectingPlayer?(outOfPosition?fallbackSlotIndexes(t.slots,selectingPlayer.position):compatibleSlotIndexes(t.slots,selectingPlayer.position)):[];
+ const selectable=new Set(choices);
+ return`<div class="pitch"><div class="pitch-markings" aria-hidden="true"><span class="pitch-circle"></span><span class="pitch-box pitch-box-top"></span><span class="pitch-box pitch-box-bottom"></span></div>${t.slots.map((s,index)=>{const canSelect=selectable.has(index);return`<div class="slot ${s.p?"f":""} ${canSelect?"slot-selectable":""}" data-slot-index="${index}" ${canSelect?`role="button" tabindex="0" aria-label="Place ${esc(selectingPlayer.name)} in ${esc(s.pos)} position${outOfPosition?" with a -10 rating penalty":""}"`:""} style="left:${s.x}%;top:${s.y}%"><div class="dot">${s.p?s.p.r:s.pos}</div>${s.p?`<small class="slot-role">${esc(s.pos)}</small><br>${esc(s.p.name)}`:""}</div>`}).join("")}</div>`;
+}
+function showSlotSelection(team,player,onChoose,onCancel,outOfPosition=false){
+ const pitch=app.querySelector(".pitch");
+ if(pitch)pitch.outerHTML=pitchHTML(team,player,outOfPosition);
+ const prompt=app.querySelector("#slot-prompt");
+ if(prompt)prompt.textContent=player?`Choose a highlighted position for ${player.name}${outOfPosition?"; the accepted penalty is -10 rating":""}.`:"Select a player to highlight eligible positions.";
+ const cancel=app.querySelector("#cancel-slot-selection");
+ if(cancel){cancel.hidden=!player;cancel.onclick=onCancel||null}
+ if(!player)return;
+ const allowed=new Set(outOfPosition?fallbackSlotIndexes(team.slots,player.position):compatibleSlotIndexes(team.slots,player.position));
+ app.querySelectorAll(".pitch .slot-selectable").forEach(slot=>{
+  if(!allowed.has(Number(slot.dataset.slotIndex)))return;
+  const choose=()=>onChoose(Number(slot.dataset.slotIndex));
+  slot.onclick=choose;
+  slot.onkeydown=event=>{
+   if(event.key==="Enter"||event.key===" "){event.preventDefault();choose()}
+  };
+ });
+}
+function confirmOutOfPosition(player,team){
+ const positions=[...new Set(fallbackSlotIndexes(team.slots,player.position).map(index=>team.slots[index].pos))];
+ if(!positions.length)return false;
+ return window.confirm(`${player.name} does not match the remaining ${positions.join(", ")} positions. Place them out of position with a -10 rating penalty?`);
+}
+async function renderLeagueTeams(){
+ hideTopBar();
+ app.innerHTML=`<main class="league-teams-page"><header class="league-teams-header"><div><h1>League Teams</h1><p class="mut">Browse club names and IDs to identify missing emblems.</p></div><a class="formations-link" href="/">Back to Majorazo</a></header><p class="mut" role="status">Loading leagues…</p></main>`;
+ let leagues;
+ try{leagues=await apiGet("/api/leagues")}
+ catch(error){
+  console.error("Could not load leagues for team directory:",error);
+  app.querySelector('[role="status"]').textContent=`Could not load leagues: ${error.message}`;
+  return;
+ }
+ if(!Array.isArray(leagues)||!leagues.length){
+  app.querySelector('[role="status"]').textContent="No leagues are available.";
+  return;
+ }
+ let selectedIndex=0,requestId=0;
+ const setLeagueMenuOpen=open=>{
+  const menu=app.querySelector("#league-teams-options"),button=app.querySelector("#league-teams-current");
+  if(!menu||!button)return;
+  menu.hidden=!open;button.setAttribute("aria-expanded",String(open));
+ };
+ document.addEventListener("click",event=>{
+  const picker=app.querySelector(".league-teams-picker");
+  if(picker&&!picker.contains(event.target))setLeagueMenuOpen(false);
+ });
+ const draw=async()=>{
+  const league=leagues[selectedIndex],request=++requestId;
+  app.innerHTML=`<main class="league-teams-page"><header class="league-teams-header"><div><h1>League Teams</h1><p class="mut">Club IDs identify the database teams; logo IDs identify existing emblem files.</p></div><a class="formations-link" href="/">Back to Majorazo</a></header><nav class="league-teams-nav" aria-label="Select league"><button class="ghost league-teams-step" type="button" data-league-step="-1" aria-label="Previous league">‹</button><div class="league-teams-picker"><h2 class="league-teams-title"><button class="ghost league-teams-current" id="league-teams-current" type="button" aria-haspopup="listbox" aria-controls="league-teams-options" aria-expanded="false"><span>${esc(league.name)}</span><span class="league-teams-chevron" aria-hidden="true"></span></button></h2><div class="league-teams-menu" id="league-teams-options" role="listbox" aria-label="All leagues" hidden>${leagues.map((option,index)=>`<div class="league-teams-option" role="option" tabindex="-1" data-league-option="${index}" aria-selected="${index===selectedIndex}"><span>${esc(option.name)}</span><span class="league-teams-option-meta">${esc(option.season||"Season unavailable")} · ${option.clubCount} teams</span></div>`).join("")}</div><p class="mut">${esc(league.season||"Season unavailable")} · ${league.clubCount} teams · ${selectedIndex+1} of ${leagues.length}</p></div><button class="ghost league-teams-step" type="button" data-league-step="1" aria-label="Next league">›</button></nav><p class="mut" id="league-teams-status" role="status">Loading teams…</p><div class="league-teams-list" id="league-teams-list"></div></main>`;
+  const currentButton=app.querySelector("#league-teams-current");
+  const menu=app.querySelector("#league-teams-options");
+  const options=Array.from(app.querySelectorAll("[data-league-option]"));
+  const selectLeague=index=>{
+   if(index===selectedIndex){setLeagueMenuOpen(false);currentButton.focus();return}
+   selectedIndex=index;
+   void draw();
+   app.querySelector("#league-teams-current")?.focus();
+  };
+  currentButton.onclick=()=>{
+   const open=menu.hidden;
+   setLeagueMenuOpen(open);
+   if(open)options[selectedIndex].focus();
+  };
+  currentButton.onkeydown=event=>{
+   if(event.key==="Escape"&&!menu.hidden){event.preventDefault();setLeagueMenuOpen(false)}
+  };
+  menu.onkeydown=event=>{
+   const current=options.indexOf(event.target.closest("[data-league-option]"));
+   if(event.key==="Escape"){event.preventDefault();setLeagueMenuOpen(false);currentButton.focus();return}
+   if(["ArrowDown","ArrowUp","Home","End"].includes(event.key)){
+    event.preventDefault();
+    const next=event.key==="Home"?0:event.key==="End"?options.length-1:(current+(event.key==="ArrowDown"?1:-1)+options.length)%options.length;
+    options[next].focus();
+   }
+   if(event.key==="Enter"||event.key===" "){event.preventDefault();if(current>=0)selectLeague(Number(options[current].dataset.leagueOption))}
+  };
+  options.forEach(option=>option.onclick=()=>selectLeague(Number(option.dataset.leagueOption)));
+  app.querySelectorAll("[data-league-step]").forEach(button=>button.onclick=()=>{
+   selectedIndex=(selectedIndex+Number(button.dataset.leagueStep)+leagues.length)%leagues.length;
+   void draw();
+  });
+  try{
+   const clubs=await apiGet(`/api/leagues/${encodeURIComponent(league.id)}/clubs?includeEmpty=1`);
+   if(request!==requestId)return;
+   const list=app.querySelector("#league-teams-list");
+   const status=app.querySelector("#league-teams-status");
+   status.textContent=clubs.length?`${clubs.length} teams`:"No teams found for this league.";
+   list.innerHTML=clubs.map(club=>{
+    const mapping=clubEmblemMap.clubs[club.id],logo=mapping?.emblemPath;
+    return`<article class="card league-team-entry"><div class="league-team-emblem">${logo?`<img src="${esc(logo)}" alt="${esc(club.name)} emblem" width="48" height="48">`:'<span class="league-team-missing">Missing</span>'}</div><div class="league-team-details"><strong>${esc(club.name)}</strong><span>Club ID: <code>${esc(club.id)}</code></span><span>${logo?`Logo ID: <code>${esc(mapping.teamId||logo.split("/").pop().replace(/\.png$/,""))}</code>`:"Missing emblem"}${mapping?.matchMethod?` · ${esc(mapping.matchMethod)}`:""}</span></div></article>`;
+   }).join("");
+  }catch(error){
+   if(request!==requestId)return;
+   console.error(`Could not load teams for ${league.name}:`,error);
+   app.querySelector("#league-teams-status").textContent=`Could not load teams: ${error.message}`;
+  }
+ };
+ await draw();
+}
+function renderFormationGallery(){
+ hideTopBar();
+ document.title="Formations · Draft Day Football";
+ app.classList.add("formation-gallery-shell");
+ app.innerHTML=`<main class="formation-gallery"><header class="formation-gallery-header"><div><h1>Formation previews</h1><p class="mut">Edit <code>formation-positions.js</code> and save to see the layouts refresh live.</p></div><a class="formations-link" href="/">Back to Draft Day Football</a></header><div class="formations-grid">${FORMATION_NAMES.map(formation=>`<section class="card formation-card" aria-label="${esc(formation)} formation"><h2>${esc(formation)}</h2>${pitchHTML({slots:slotsFor(formation)})}</section>`).join("")}</div></main>`;
+}
+
+/* ---- Draft ---- */
+const goalWeights={LW:6,ST:6,RW:6,LM:3,CM:3,RM:3,CDM:3,CAM:4,LB:1,CB:1,RB:1,LWB:1,RWB:1,GK:.05};
+function soloDraftSnapshot(round,currentClubId){
+ return{
+  version:1,
+  draftId:S.draftId,
+  leagueId:S.league.id,
+  leagueName:S.league.name,
+  season:S.league.season||"",
+  rule:S.rule,
+  ...(S.league.id===CHAMPIONS_LEAGUE_ID?{championsDifficulty:S.championsDifficulty||"all"}:{}),
+  formation:S.form,
+  round,
+  currentClubId,
+  clubHistory:S.clubHistory,
+  teams:S.teams.map(team=>({
+   name:team.name,
+   you:Boolean(team.you),
+   picks:team.slots.flatMap((slot,slotIndex)=>slot.p?[{
+    slotIndex,
+    ratingPenalty:slot.p.ratingPenalty||0,
+    player:{
+     id:slot.p.id,
+     name:slot.p.name,
+     nationalityCode:slot.p.nationalityCode||null,
+     position:slot.p.position,
+     overallRating:slot.p.overallRating,
+     clubId:slot.p.clubId||null
+    }
+   }]:[])
+  }))
+ };
+}
+async function saveSoloDraftProgress(round,currentClubId){
+ if(!account)return;
+ try{
+  await apiPost("/api/progress",{snapshot:soloDraftSnapshot(round,currentClubId)});
+  S.progressSaveError="";
+ }catch(error){
+  S.progressSaveError=`Progress could not be saved: ${error.message}`;
+  console.error("Could not save solo draft progress:",error);
+ }
+}
+async function resumeSavedDraft(){
+ if(!savedDraftProgress)return;
+ const button=$("#resume-saved-draft");
+ if(button)button.disabled=true;
+ app.innerHTML='<h2>Resuming saved draft…</h2><p class="mut">Loading your saved team.</p>';
+ try{
+  const [leagues]=await Promise.all([apiGet("/api/leagues")]);
+  DB.leagues=leagues;
+  const saved=savedDraftProgress;
+  const league=saved.leagueId===CHAMPIONS_LEAGUE_ID?await apiGet(`/api/competitions/${CHAMPIONS_LEAGUE_ID}`):DB.leagues.find(item=>item.id===saved.leagueId);
+  if(!league)throw new Error("The saved league is no longer available.");
+  const clubs=league.id===CHAMPIONS_LEAGUE_ID?championsLeagueDraftClubs(league,saved.championsDifficulty||"all"):await apiGet(`/api/leagues/${encodeURIComponent(league.id)}/clubs`);
+  if(saved.currentClubId&&!clubs.some(club=>club.id===saved.currentClubId)){
+   throw new Error("The saved draft's current club is no longer available.");
+  }
+  S={
+   mode:"solo",
+   league:league.id===CHAMPIONS_LEAGUE_ID?league:{...league,clubs},
+   championsDifficulty:saved.championsDifficulty||"all",
+   rule:saved.rule,
+   form:saved.formation,
+   humans:[{name:user.name,country:user.country,you:1}],
+   resumeDraft:saved,
+   progressSaveError:""
+  };
+  await draft();
+ }catch(error){
+  home(`Could not resume saved draft: ${error.message}`);
+ }
+}
+async function draft(){
+ void recordPlay();
+ try{
+  const clubs=S.league.id===CHAMPIONS_LEAGUE_ID?championsLeagueDraftClubs(S.league,S.championsDifficulty||"all"):S.league.clubs;
+  const resume=S.resumeDraft;
+  S.resumeDraft=null;
+  S.draftId=resume?.draftId||crypto.randomUUID();
+  if(resume){
+   S.form=resume.formation;
+   S.rule=resume.rule;
+   S.teams=resume.teams.map(savedTeam=>{
+    const team={name:savedTeam.name,country:user.country,you:savedTeam.you,human:1,slots:slotsFor(S.form)};
+    for(const pick of savedTeam.picks){
+     if(!place(team,pick.player,pick.slotIndex,pick.ratingPenalty))throw new Error("Saved draft contains an invalid player position.");
+    }
+    return team;
+   });
+  }else S.teams=S.humans.map(h=>({name:h.name,country:h.country,you:!!h.you,human:1,slots:slotsFor(S.form)}));
+  const me=S.teams.find(t=>t.you);
+  if(!me)throw new Error("The saved draft has no manager team.");
+  const taken=new Set(S.teams.flatMap(team=>team.slots.map(slot=>slot.p?.id).filter(Boolean)));
+  const firstRound=resume?.round||1;
+  let resumedClubId=resume?.currentClubId||null;
+  S.clubHistory=resume?.clubHistory?[...resume.clubHistory]:[];
+  if(resume&&!resume.clubHistory){
+   const picks=resume.teams.find(team=>team.you).picks;
+   const missingIds=new Set(picks.filter(pick=>!pick.player.clubId).map(pick=>pick.player.id));
+   const playerClubs=new Map();
+   if(missingIds.size){
+    const rosters=await Promise.all(clubs.map(club=>playersForClub(club.id)));
+    rosters.forEach((players,index)=>players.forEach(player=>{if(missingIds.has(player.id))playerClubs.set(player.id,clubs[index].id)}));
+   }
+   S.clubHistory=picks.map(pick=>pick.player.clubId||playerClubs.get(pick.player.id)).filter(Boolean);
+   if(S.clubHistory.length!==picks.length)console.warn("Some club offers in the saved draft could not be recovered.");
+   if(resumedClubId)S.clubHistory.push(resumedClubId);
+  }
+  if(resume&&!resume.draftId)await saveSoloDraftProgress(firstRound,resumedClubId);
+  const selectClub=()=>{
+   const available=eligibleDraftClubs(clubs,S.clubHistory);
+   if(!available.length)throw new Error("No clubs remain available for this draft.");
+   const club=R(available);S.clubHistory.push(club.id);return club;
+  };
+  const view=async(club,round,msg)=>{
+   const roster=await playersForClub(club.id);
+   app.innerHTML=`<div class="draft-header"><span class="eyebrow">SOLO DRAFT · ${esc(S.form)}</span>${draftRoundHeading(round,club)}<p class="mut">${msg}</p></div><div class="draft-layout"><div class="draft-pitch-area">${pitchHTML(me)}</div><section class="draft-pool card"><div class="draft-pool-heading"><div><span class="eyebrow">YOUR NEXT PICK</span>${draftPickHeading(club)}</div></div><p class="mut" id="draft-save-status" role="status">${esc(S.progressSaveError||(account?"":"Sign in to save draft progress."))}</p><p class="mut" id="slot-prompt" role="status">Select a player to highlight eligible positions.</p><button class="ghost" id="cancel-slot-selection" hidden>Cancel selection</button><div id="pl"></div></section></div>`;
+   let list=roster.filter(p=>!taken.has(p.id)&&compatibleSlotIndexes(me.slots,p.position).length).sort((a,b)=>b.overallRating-a.overallRating);
+   const outOfPositionMode=list.length===0;
+   if(outOfPositionMode)list=roster.filter(p=>!taken.has(p.id)&&fallbackSlotIndexes(me.slots,p.position).length).sort((a,b)=>b.overallRating-a.overallRating);
+   $("#pl").innerHTML=list.map((p,i)=>`<div class="pl ok player-option ${outOfPositionMode?"out-of-position-option":""}" data-i="${i}"><span class="player-flag">${flagForPlayer(p)}</span><span class="player-name">${esc(p.name)}</span><span class="player-positions">${esc(positionCodes(p.position).join(" / ")||"POS")}</span>${outOfPositionMode?'<span class="out-of-position-label">-10 if accepted</span>':""}<b class="player-rating">${p.overallRating}</b></div>`).join("")||"<p>No available players can fill the remaining positions.</p>";
+   if(!list.length)return null;
+   return new Promise(resolve=>{
+    let selectedPlayer=null;
+    let selectedOutOfPosition=false;
+    const clearSelection=()=>{
+     selectedPlayer=null;
+     selectedOutOfPosition=false;
+     document.querySelectorAll("#pl [data-i]").forEach(item=>item.classList.remove("selected-player"));
+     showSlotSelection(me,null,null,clearSelection);
+    };
+    document.querySelectorAll("#pl [data-i]").forEach(row=>row.onclick=()=>{
+     const player=list[Number(row.dataset.i)];
+     if(selectedPlayer?.id===player.id){clearSelection();return}
+     if(outOfPositionMode&&!confirmOutOfPosition(player,me))return;
+     selectedPlayer=player;
+     selectedOutOfPosition=outOfPositionMode;
+     document.querySelectorAll("#pl [data-i]").forEach(item=>item.classList.toggle("selected-player",item===row));
+     showSlotSelection(me,player,slotIndex=>resolve({player,slotIndex,ratingPenalty:selectedOutOfPosition?10:0}),clearSelection,selectedOutOfPosition);
+    });
+   });
+  };
+  const botPick=async(t,club)=>{
+   const need=new Set(t.slots.filter(s=>!s.p).map(s=>s.pos));
+   const roster=await playersForClub(club.id);
+   const candidates=roster.filter(p=>!taken.has(p.id)&&positionCodes(p.position).some(pos=>need.has(pos))).sort((a,b)=>b.overallRating-a.overallRating);
+   if(candidates[0]&&place(t,candidates[0]))taken.add(candidates[0].id);
+  };
+  for(let r=firstRound;r<=11;r++){
+   if(S.rule==1){
+    const club=(r===firstRound&&resumedClubId?clubs.find(item=>item.id===resumedClubId):null)||selectClub();
+    await saveSoloDraftProgress(r,club.id);
+    const choice=await view(club,r,"Your own random club this round.");
+    if(choice&&place(me,choice.player,choice.slotIndex,choice.ratingPenalty))taken.add(choice.player.id);
+    for(const team of S.teams.filter(t=>!t.you))await botPick(team,R(clubs));
+   }else{
+    const club=(r===firstRound&&resumedClubId?clubs.find(item=>item.id===resumedClubId):null)||selectClub(),order=sh(S.teams);
+    await saveSoloDraftProgress(r,club.id);
+    for(let i=0;i<order.length;i++){
+     const team=order[i];
+     if(team.you){
+      const orderText=order.map((x,k)=>(k+1)+". "+(x.you?"YOU":esc(x.name))).join("  ");
+      const choice=await view(club,r,`Pick order: ${orderText}`);
+      if(choice&&place(me,choice.player,choice.slotIndex,choice.ratingPenalty))taken.add(choice.player.id);
+     }else await botPick(team,club);
+    }
+   }
+   await saveSoloDraftProgress(r+1,null);
+   resumedClubId=null;
+  }
+  const completed=me.slots.every(slot=>slot.p);
+  const counted=!completed||await recordCompletedDraft("solo",S.draftId);
+  if(account&&counted){
+   try{await apiDelete("/api/progress");savedDraftProgress=null}
+   catch(error){console.error("Could not clear completed solo draft progress:",error);S.progressSaveError=`Draft complete, but saved progress could not be cleared: ${error.message}`}
+  }
+  if(S.league.id===CHAMPIONS_LEAGUE_ID)await championsLeague();else await league();
+ }catch(error){
+  console.error("Draft failed:",error);
+  const message=error instanceof Error?error.message:String(error);
+  app.innerHTML=`<h2>Could not load the draft</h2><p class="mut">${esc(message)}</p><button id="draft-back">Back to rules</button>`;
+  $("#draft-back").onclick=()=>rules(S.mode==="solo"?1:0);
+ }
+}
+/* ---- League ---- */
+const pois=(l,random=Math.random)=>{let L=Math.exp(-l),k=0,p=1;do{k++;p*=random()}while(p>L);return k-1};
+function rating(t){const v=t.slots.map(s=>s.p?s.p.r:60);return v.reduce((a,b)=>a+b,0)/v.length}
+function scheduleForTeamCount(count){
+ const ids=Array.from({length:count},(_,i)=>i);
+ if(ids.length%2)ids.push(null);
+ const rounds=[];
+ for(let d=0;d<ids.length-1;d++){
+  const games=[];
+  for(let i=0;i<ids.length/2;i++){
+   let home=ids[i],away=ids[ids.length-1-i];
+   // Alternate the fixed team's venue each round and the rotating pairs by position.
+   if((i===0?d:i)%2)[home,away]=[away,home];
+   if(home!==null&&away!==null)games.push([home,away]);
+  }
+  rounds.push(games);
+  const rotated=ids.pop();ids.splice(1,0,rotated);
+ }
+ return [...rounds,...rounds.slice().reverse().map(games=>games.map(([home,away])=>[away,home]))];
+}
+async function showMatchPopup(title,homeTeam,awayTeam,events,label,displayName){
+ const p=document.createElement("div");p.className="pop";
+ p.innerHTML=`<div><p class="mut">${esc(title)}</p><div class="scoreline">${label(homeTeam,"team-label score-team",30)}<b class="score-result" data-live-score aria-live="polite">0–0</b>${label(awayTeam,"team-label score-team away",30)}</div><div class="goal-events" aria-live="polite" aria-relevant="additions"></div></div>`;
+ app.appendChild(p);
+ const goals=p.querySelector(".goal-events"),score=p.querySelector("[data-live-score]");
+ let homeScore=0,awayScore=0;
+ if(events.length){
+  for(const e of events){
+   await sleep(175);
+   const home=e.t==="h",team=home?homeTeam:awayTeam;
+   const minute=`<span class="goal-minute">${e.m}’</span>`;
+   const details=`<span class="goal-details"><strong>${esc(e.n)}</strong><span>${esc(displayName(team))}</span></span>`;
+   const goal=document.createElement("div");goal.className=`goal-event ${home?"home":"away"}`;
+   goal.innerHTML=home?`${minute}${details}`:`${details}${minute}`;
+   goals.appendChild(goal);
+   await sleep(90);
+   if(home)homeScore++;else awayScore++;
+   score.textContent=`${homeScore}–${awayScore}`;
+   score.classList.remove("score-bump");void score.offsetWidth;score.classList.add("score-bump");
+  }
+  await sleep(700);
+ }else{
+  goals.innerHTML="<div class='no-goals'>No goals</div>";
+  await sleep(1200);
+ }
+ p.remove();
+}
+async function league(){
+ const N=S.league.clubs.length;
+ if(N<2||N<S.teams.length)throw new Error("This league does not have enough clubs for the tournament.");
+ void unlockAchievement("first_draft");
+ const random=S.partyCode?createPartySimulationRandom(S.partyRoom):Math.random;
+ const shuffle=items=>{
+  const result=[...items];
+  for(let i=result.length-1;i>0;i--){
+   const j=Math.floor(random()*(i+1));
+   [result[i],result[j]]=[result[j],result[i]];
+  }
+  return result;
+ };
+ const used=new Set(S.teams.map(t=>t.name)),ai=[];
+ const aiClubs=shuffle(S.league.clubs).filter(c=>!used.has(c.name)).slice(0,N-S.teams.length);
+ for(const club of aiClubs){
+  const team={id:club.id,name:club.name,ai:1,slots:slotsFor(S.form)};
+  const roster=[...await playersForClub(club.id)].sort((a,b)=>b.overallRating-a.overallRating||a.id.localeCompare(b.id));
+  for(const player of roster){
+   place(team,player);
+   if(team.slots.every(s=>s.p))break;
+  }
+  ai.push(team);
+ }
+ const T=[...S.teams,...ai];T.forEach(t=>{Object.assign(t,{P:0,W:0,D:0,L:0,GF:0,GA:0,Pt:0,str:rating(t)})});S.all=T;
+ const days=scheduleForTeamCount(N);
+ let winStreak=0;
+ const tbl=(res,title)=>{const s=[...T].sort((a,b)=>b.Pt-a.Pt||(b.GF-b.GA)-(a.GF-a.GA)||b.GF-a.GF);
+  return`<h2>${title}</h2><div class="card"><table><tr><th>#</th><th>Club</th><th>P</th><th>W</th><th>D</th><th>L</th><th>GD</th><th>Pts</th></tr>${s.map((t,i)=>`<tr data-team-index="${T.indexOf(t)}" class="${t.you?"me":""}"><td>${i+1}</td><td>${teamLabelHTML(t,"team-label table-team",22)}</td><td>${t.P}</td><td>${t.W}</td><td>${t.D}</td><td>${t.L}</td><td>${t.GF-t.GA}</td><td><b>${t.Pt}</b></td></tr>`).join("")}</table></div>${res||""}`};
+ const updateMatchdayTable=(results,title)=>{
+  const previous=new Map([...app.querySelectorAll("tr[data-team-index]")].map(row=>[row.dataset.teamIndex,row.getBoundingClientRect().top]));
+  app.innerHTML=tbl(results,title);
+  if(matchMedia("(prefers-reduced-motion: reduce)").matches)return;
+  app.querySelectorAll("tr[data-team-index]").forEach(row=>{
+   const offset=previous.get(row.dataset.teamIndex)-row.getBoundingClientRect().top;
+   if(Number.isFinite(offset)&&offset!==0)row.animate([{transform:`translateY(${offset}px)`},{transform:"translateY(0)"}],{duration:450,easing:"ease-in-out"});
+  });
+ };
+ app.innerHTML=tbl("","League table");
+ for(let d=0;d<days.length;d++){
+  app.querySelector("h2").textContent=`Matchday ${d+1} of ${days.length}`;
+  app.querySelector(".matchday-results")?.remove();
+  const out=[];let mine=null;
+  for(const [a,b] of days[d]){const A=T[a],B=T[b],ga=pois(1.3*Math.exp((A.str-B.str)/18)+.1,random),gb=pois(1.1*Math.exp((B.str-A.str)/18)+.1,random);
+   const ev=[];const sc=(t,n)=>{const pool=t.slots.map(s=>s.p).filter(Boolean),w=pool.map(p=>goalWeights[p.pos]);
+    for(let i=0;i<n;i++){let x=random()*w.reduce((p,q)=>p+q,0),k=0;while((x-=w[k])>0&&k<w.length-1)k++;ev.push({m:1+random()*89|0,n:pool[k].name,playerId:pool[k].playerId||pool[k].id,t:t===A?"h":"a"})}};
+   sc(A,ga);sc(B,gb);ev.sort((p,q)=>p.m-q.m);
+   const r={A,B,ga,gb,ev};out.push(r);if(A.you||B.you)mine=r}
+  if(mine){
+   await showMatchPopup(`Matchday ${d+1}`,mine.A,mine.B,mine.ev,teamLabelHTML,team=>team.name);
+  }
+  for(const {A,B,ga,gb} of out){
+   [[A,ga,gb],[B,gb,ga]].forEach(([t,f,g])=>{t.P++;t.GF+=f;t.GA+=g;f>g?(t.W++,t.Pt+=3):f==g?(t.D++,t.Pt++):t.L++});
+  }
+  const results=`<div class="card matchday-results">${out.map(r=>`<div class="pl match-result"><span class="match-result-side">${teamLabelHTML(r.A,"team-label",22)}</span><b>${r.ga}–${r.gb}</b><span class="match-result-side away">${teamLabelHTML(r.B,"team-label",22)}</span></div>`).join("")}</div>`;
+  updateMatchdayTable(results,`Matchday ${d+1} of ${days.length}`);
+  if(mine){
+   const isHome=Boolean(mine.A.you);
+   const matchResult=matchAchievements({goalsFor:isHome?mine.ga:mine.gb,goalsAgainst:isHome?mine.gb:mine.ga,scorerIds:mine.ev.filter(event=>event.t===(isHome?"h":"a")).map(event=>event.playerId),winStreak});
+   winStreak=matchResult.winStreak;
+   for(const code of matchResult.achievements)await unlockAchievement(code);
+  }
+  await sleep(1400);
+ }
+ await finish(tbl);
+}
+/* ---- Champions League ---- */
+async function championsLeague(){
+ void unlockAchievement("first_draft");
+ app.innerHTML='<h2>Preparing Champions League…</h2><p class="mut">Loading the participating clubs.</p>';
+ const competition=S.league;
+ const rosters=await Promise.all(competition.clubs.map(club=>playersForClub(club.id)));
+ const clubs=competition.clubs.map((club,index)=>{
+  const team={...club,slots:slotsFor(S.form)};
+  const roster=[...rosters[index]].sort((a,b)=>b.overallRating-a.overallRating||a.id.localeCompare(b.id));
+  for(const player of roster){place(team,player);if(team.slots.every(slot=>slot.p))break}
+  return {...team,str:rating(team)};
+ });
+ const managers=S.teams.map(team=>({...team,managerId:team.managerId||"solo",str:rating(team)}));
+ const random=S.partyCode?createPartySimulationRandom(S.partyRoom):Math.random;
+ const result=simulateChampionsLeague({...competition,clubs},managers,random);
+ const myId=S.partyCode?S.partyRoom.memberId:"solo";
+ const mine=result.assignments.find(team=>team.managerId===myId);
+ if(!mine)throw new Error("Your assigned Champions League club is unavailable.");
+ const session=S;
+ let screen=-1,eliminated=false,savePromise=null;
+ const displayName=team=>team.managerName||team.name;
+ const label=(team,className="team-label",size=22)=>team.managerName
+  ?`<span class="${className}">${flagForCountry(team.country)}<span>${esc(team.managerName)}</span></span>`
+  :teamLabelHTML(team,className,size);
+ const leave=()=>{if(S.partyCode)clearPartySession();leagues()};
+ const saveResult=()=>{
+  if(savePromise)return savePromise;
+  savePromise=(async()=>{
+  const teams=[result.champion,...result.eliminated];
+  const stats=new Map(teams.map(team=>[team.id,{name:team.managerName||team.name,isManager:Boolean(team.human),
+   country:managers.find(manager=>manager.managerId===team.managerId)?.country||"",played:0,wins:0,draws:0,losses:0,goalsFor:0,goalsAgainst:0,points:0,rating:Number(team.str.toFixed(1))}]));
+  for(const game of result.allMatches){
+   for(const [team,scored,conceded] of [[game.home,game.homeGoals,game.awayGoals],[game.away,game.awayGoals,game.homeGoals]]){
+    const row=stats.get(team.id);row.played++;row.goalsFor+=scored;row.goalsAgainst+=conceded;
+    if(scored>conceded){row.wins++;row.points+=3}else if(scored===conceded){row.draws++;row.points++}else row.losses++;
+   }
+  }
+  const eliminatedAt=new Map(result.screens.flatMap((item,index)=>(item.eliminated||[]).map(team=>[team.id,index])));
+  const leagueRank=new Map(result.leagueTable.map((row,index)=>[row.team.id,index]));
+  const ranking=teams.sort((a,b)=>(eliminatedAt.get(b.id)??Infinity)-(eliminatedAt.get(a.id)??Infinity)||
+   (leagueRank.get(a.id)??Infinity)-(leagueRank.get(b.id)??Infinity)||
+   stats.get(b.id).points-stats.get(a.id).points||
+   (stats.get(b.id).goalsFor-stats.get(b.id).goalsAgainst)-(stats.get(a.id).goalsFor-stats.get(a.id).goalsAgainst)||
+   a.id.localeCompare(b.id));
+  const standings=ranking.map(team=>stats.get(team.id));
+  const myStats=stats.get(mine.id);
+  const isWinner=result.champion.id===mine.id;
+  await recordSeasonResult(S.partyCode?"party":"solo",S.partyCode?(S.partyRoom.formationSpinId||S.partyRoom.simulationSeed):S.draftId,
+   myStats.wins,isWinner,S.partyCode?highestPartyPlacement(ranking,mine):undefined);
+  if(S.partyCode)return await savePartyGame(standings,managers);
+  return true;
+  })();
+  savePromise.then(success=>{if(!success)savePromise=null});
+  return savePromise;
+ };
+ const scheduleNext=()=>{
+  const marker=app.firstElementChild;
+  setTimeout(()=>{if(S===session&&marker.isConnected)void advance()},1400);
+ };
+ const draw=async()=>{
+  if(screen<0){
+   app.innerHTML=`<h1>Champions League</h1><p class="mut">Your drafted XI takes over ${esc(mine.name)}. The first qualifying round uses the approved draw. Qualifying substitutes and rating-based league-phase pots are a game approximation.</p><div class="card">${result.assignments.map(team=>`<div class="pl">${label(team)} <span class="mut">${esc(team.name)}</span></div>`).join("")}</div>`;
+   scheduleNext();
+   return;
+  }else if(screen>=result.screens.length){
+   app.innerHTML=`<h1>🏆 ${label(result.champion)} win the Champions League</h1><p class="mut" id="party-save-status" role="status">${S.partyCode?"Saving this game to Recent Games…":""}</p><h2>Your team · ${label(mine)}</h2>${pitchHTML(S.teams.find(team=>team.you))}<p><button id="competition-home">Back to main page</button></p>`;
+   $("#competition-home").onclick=async()=>{const button=$("#competition-home");button.disabled=true;if(await saveResult())leave();else button.disabled=false};
+   void saveResult();
+   return;
+  }else{
+   const current=result.screens[screen];
+   const myMatch=current.matches.find(game=>game.home.id===mine.id||game.away.id===mine.id);
+   if(myMatch){
+    app.innerHTML=`<h1>${esc(current.title)}</h1><p class="mut">Your match is starting…</p>`;
+    const marker=app.firstElementChild;
+    const eventRandom=createPartySimulationRandom({simulationSeed:JSON.stringify([S.partyRoom?.simulationSeed||"solo",current.title,myMatch.home.id,myMatch.away.id,myMatch.homeGoals,myMatch.awayGoals])});
+    const events=[];
+    for(const [team,count,side] of [[myMatch.home,myMatch.homeGoals,"h"],[myMatch.away,myMatch.awayGoals,"a"]]){
+     const players=team.slots.map(slot=>slot.p).filter(Boolean);
+     const weights=players.map(player=>goalWeights[player.pos]||1);
+     for(let i=0;i<count;i++){
+      let choice=eventRandom()*weights.reduce((sum,weight)=>sum+weight,0),index=0;
+      while(index<weights.length-1&&(choice-=weights[index])>0)index++;
+      events.push({m:1+Math.floor(eventRandom()*89),n:players[index]?.name||"Unknown scorer",t:side});
+     }
+    }
+    events.sort((a,b)=>a.m-b.m);
+    await showMatchPopup(current.title,myMatch.home,myMatch.away,events,label,displayName);
+    if(S!==session||!marker.isConnected)return;
+   }
+   const table=current.table?`<div class="card"><table><tr><th>#</th><th>Club</th><th>P</th><th>W</th><th>D</th><th>L</th><th>GD</th><th>Pts</th></tr>${current.table.map((row,index)=>`<tr class="${row.team.id===mine.id?"me":""}"><td>${index+1}</td><td>${label(row.team)}</td><td>${row.played}</td><td>${row.wins}</td><td>${row.draws}</td><td>${row.losses}</td><td>${row.gf-row.ga}</td><td><b>${row.points}</b></td></tr>`).join("")}</table></div>`:"";
+   const matches=current.matches.map(game=>`<div class="pl match-result"><span class="match-result-side ${game.winner?.id===game.home.id?"tie-winner":""}">${label(game.home)}</span><span class="competition-score"><b>${game.homeGoals}–${game.awayGoals}</b>${game.aggregate?`<small>agg ${game.aggregate.home}–${game.aggregate.away}${game.penalties?" · pens":""}</small>`:game.penalties?"<small>pens</small>":""}</span><span class="match-result-side away ${game.winner?.id===game.away.id?"tie-winner":""}">${label(game.away)}</span></div>`).join("");
+   const justEliminated=!eliminated&&current.eliminated?.some(team=>team.id===mine.id);
+   if(justEliminated)eliminated=true;
+   app.innerHTML=`<h1>${esc(current.title)}</h1><p class="mut">Your team: ${label(mine)}${eliminated?" · eliminated":""}</p>${current.associationRestrictionsRelaxed?'<p class="mut">Some association restrictions were relaxed to complete the draw.</p>':""}${table}<div class="card matchday-results">${matches}</div>${justEliminated?'<p>Your team has been eliminated. Continue watching or leave the competition.</p><div class="row"><button id="competition-next">Continue watching</button><button class="ghost" id="competition-leave">Leave competition</button></div>':""}<p class="mut" id="party-save-status" role="status"></p>`;
+   if(justEliminated){
+    $("#competition-leave").onclick=async()=>{const button=$("#competition-leave");button.disabled=true;if(await saveResult())leave();else button.disabled=false};
+    $("#competition-next").onclick=()=>{const button=$("#competition-next");button.disabled=true;void advance()};
+   }else scheduleNext();
+  }
+ };
+ const advance=async()=>{
+  screen++;
+  try{await draw()}
+  catch(error){console.error("Could not display Champions League match:",error);app.innerHTML=`<h2>Could not display the match</h2><p class="mut">${esc(error.message||String(error))}</p><button id="competition-home">Back to main page</button>`;$("#competition-home").onclick=leave}
+ };
+ await draw();
+}
+/* ---- Final ---- */
+async function finish(tbl){
+ const sorted=[...S.all].sort((a,b)=>b.Pt-a.Pt||(b.GF-b.GA)-(a.GF-a.GA)||b.GF-a.GF),hum=S.all.filter(t=>t.human);
+ const mine=S.all.find(team=>team.you);
+ for(const code of seasonAchievements({played:mine?.P||0,losses:mine?.L,isWinner:Boolean(sorted[0]?.you),isParty:Boolean(S.partyCode),leagueId:S.league.id}))await unlockAchievement(code);
+ if(mine)await recordSeasonResult(S.partyCode?"party":"solo",S.partyCode?(S.partyRoom.formationSpinId||S.partyRoom.simulationSeed):S.draftId,mine.W,Boolean(sorted[0]?.you),S.partyCode?highestPartyPlacement(sorted,mine):undefined);
+ let standings=null;
+ if(S.partyCode){
+  standings=sorted.map(team=>({name:team.name,isManager:Boolean(team.human),country:team.country||"",played:team.P,wins:team.W,draws:team.D,losses:team.L,goalsFor:team.GF,goalsAgainst:team.GA,points:team.Pt,rating:Number(team.str.toFixed(1))}));
+ }
+ let tab="table";const draw=()=>{const selected=tab==="table"?null:hum[Number(tab)];app.innerHTML=`<h1>🏆 ${esc(sorted[0].name)} win the league</h1>${S.partyCode?'<p class="mut" id="party-save-status" role="status">Saving this game to Recent Games…</p>':""}<div class="tabs"><button class="${tab=="table"?"on":"ghost"}" data-t="table">Table</button>${hum.map((team,index)=>`<button class="${tab===String(index)?"on":"ghost"}" data-t="${index}">${esc(team.name)}’s XI</button>`).join("")}</div>
+ <div id="v">${selected?`<h2>${esc(selected.name)} · ${S.form} · rating ${selected.str.toFixed(1)}</h2>${pitchHTML(selected)}`:tbl("","Final table")}</div>
+ <p><button id="home" style="width:100%;font-size:1.5rem;padding:18px">Back to main page</button></p>`;
+ document.querySelectorAll("[data-t]").forEach(b=>b.onclick=()=>{tab=b.dataset.t;draw()});$("#home").onclick=()=>{if(S.partyCode)clearPartySession();leagues()}};draw();
+ if(standings)void savePartyGame(standings,hum);
+}
+function partyGameTeams(teams,clubs){
+ const clubsById=new Map(clubs.map(club=>[club.id,club]));
+ return teams.map(team=>({name:team.name,country:team.country||"",rating:Number(team.str.toFixed(1)),picks:team.slots.flatMap((slot,slotIndex)=>{
+  if(!slot.p)return[];
+  const club=clubsById.get(slot.p.clubId);
+  if(!club||!Number.isInteger(slot.p.round))throw new Error("Draft pick order or club details are unavailable.");
+  return[{slotIndex,position:slot.pos,ratingPenalty:slot.p.ratingPenalty||0,round:slot.p.round,club:{id:club.id,name:club.name},player:{id:slot.p.playerId||slot.p.id,name:slot.p.name,nationalityCode:slot.p.nationalityCode,position:slot.p.position,overallRating:slot.p.overallRating}}];
+ })}));
+}
+async function savePartyGame(standings,teams){
+ try{
+  const userTeams=partyGameTeams(teams,S.league.clubs);
+  await apiPost("/api/party-games",{roomCode:S.partyCode,leagueName:S.league.name,season:S.league.season||"",formation:S.form,standings,userTeams});
+  const status=$("#party-save-status");
+  if(status)status.textContent="Saved to Recent Games.";
+  return true;
+ }catch(error){
+  console.error("Could not save completed party game:",error);
+  const status=$("#party-save-status");
+  if(status)status.textContent=`Could not save this game to Recent Games: ${error.message}`;
+  return false;
+ }
+}
+if(location.pathname.replace(/\/+$/,"")==="/formations")renderFormationGallery();
+else if(location.pathname.replace(/\/+$/,"")==="/league-teams")void renderLeagueTeams();
+else resumeSavedPartyRoom();
+</script></body></html>

@@ -1,0 +1,2 @@
+export const MAX_PARTY_MEMBERS = 8;
+export const MAX_PARTY_GAME_SNAPSHOT_BYTES = 128 * 1024;
