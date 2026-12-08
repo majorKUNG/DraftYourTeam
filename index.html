@@ -32,7 +32,7 @@ import { createPartySimulationRandom } from "./party-simulation-random.js";
 import { eligibleDraftClubs } from "./draft-clubs.js";
 import { CHAMPIONS_LEAGUE_ID, championsLeagueDraftClubs } from "./champions-league-data.js";
 import { simulateChampionsLeague } from "./champions-league.js";
-import { ACHIEVEMENTS, highestPartyPlacement, isAchievementCode, leagueAchievements, leagueIdFromAchievement, matchAchievements, recordGuestCompletedDraft, seasonAchievements, summarizeDraftStats } from "./achievement-rules.js";
+import { ACHIEVEMENTS, championsLeagueWinAchievement, highestPartyPlacement, isAchievementCode, leagueAchievements, leagueIdFromAchievement, matchAchievements, recordGuestCompletedDraft, seasonAchievements, summarizeDraftStats } from "./achievement-rules.js";
 import clubEmblemMap from "./club-emblem-map.json";
 const DB={leagues:[],
 countries:["Sweden","England","Spain","Italy","Germany","France","Brazil","Argentina","Netherlands","Portugal","Norway","Denmark","USA","Other"],
@@ -1726,6 +1726,7 @@ async function championsLeague(){
   const standings=ranking.map(team=>stats.get(team.id));
   const myStats=stats.get(mine.id);
   const isWinner=result.champion.id===mine.id;
+  if(isWinner)await unlockAchievement(championsLeagueWinAchievement(S.partyCode?S.partyRoom.championsDifficulty:S.championsDifficulty));
   await recordSeasonResult(S.partyCode?"party":"solo",S.partyCode?(S.partyRoom.formationSpinId||S.partyRoom.simulationSeed):S.draftId,
    myStats.wins,isWinner,S.partyCode?highestPartyPlacement(ranking,mine):undefined);
   if(S.partyCode)return await savePartyGame(standings,managers);

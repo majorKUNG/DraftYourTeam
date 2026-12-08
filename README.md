@@ -197,6 +197,8 @@ entrants, without first- and second-round entrants, or only the 31 direct
 league-phase entrants. There are no direct third-round entrants, so excluding
 them does not change the pool. The party host sets the pool in the lobby,
 including for voted or random leagues; it applies only to Champions League.
+Winning the competition unlocks the achievement for the selected draft pool,
+in either solo or party. Each pool's achievement is earned separately.
 These choices affect the draft pool, not the qualifying draw. Each manager
 then takes over a random first-round club, displayed as their username and
 country flag. Party managers share the draw and results; each can continue

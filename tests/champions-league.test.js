@@ -6,6 +6,7 @@ import { drawLeaguePhase, simulateChampionsLeague } from "../champions-league.js
 import { FIRST_ROUND, SECOND_ROUND, PLAY_OFF, LEAGUE_PHASE, getChampionsLeague, championsLeagueDraftClubs } from "../champions-league-data.js";
 import { createPartySimulationRandom } from "../party-simulation-random.js";
 import { createPartyRoomService } from "../party-room-service.js";
+import { championsLeagueWinAchievement } from "../achievement-rules.js";
 
 function random(seed) {
   return createPartySimulationRandom({ simulationSeed: seed });
@@ -175,7 +176,7 @@ test("a completed party competition saves rated manager XIs and can continue aft
   const S = { league: { clubs: [club] }, teams: [manager], form: "4-3-3", partyCode: "ROOM", partyRoom: { memberId: "member", simulationSeed: "seed", formationSpinId: "draft" } };
   const context = vm.createContext({
     S, app, $: selector => elements.get(selector.slice(1)), Math,
-    unlockAchievement: async () => {}, playersForClub: async () => [], slotsFor: () => [], place: () => {},
+    unlockAchievement: async () => {}, championsLeagueWinAchievement, playersForClub: async () => [], slotsFor: () => [], place: () => {},
     rating: () => 80, createPartySimulationRandom: () => Math.random,
     simulateChampionsLeague: () => {
       const team = { ...club, managerId: "member", managerName: "Manager", human: true, str: 80 };
@@ -249,7 +250,7 @@ test("manager matches show a popup and one highlighted aggregate winner", async 
 test("competition screens advance automatically through the final", async () => {
   const source = await readFile(new URL("../index.html", import.meta.url), "utf8");
   const code = source.slice(source.indexOf("async function championsLeague()"), source.indexOf("/* ---- Final ---- */"));
-  const elements = new Map(), timers = [], saved = [];
+  const elements = new Map(), timers = [], saved = [], achievements = [];
   const app = {
     set innerHTML(value) {
       if (this.firstElementChild) this.firstElementChild.isConnected = false;
@@ -261,9 +262,9 @@ test("competition screens advance automatically through the final", async () => 
   };
   const manager = { id: "club", name: "Club", managerName: "Manager", managerId: "solo", country: "Sweden", human: true, str: 80 };
   const context = vm.createContext({
-    S: { league: { clubs: [] }, teams: [{ name: "Manager", you: true, slots: [] }], form: "4-3-3" }, app,
+    S: { league: { clubs: [] }, teams: [{ name: "Manager", you: true, slots: [] }], form: "4-3-3", championsDifficulty: "after-first" }, app,
     $: selector => elements.get(selector.slice(1)), Math,
-    unlockAchievement: async () => {}, playersForClub: async () => [], slotsFor: () => [], place: () => {}, rating: () => 80,
+    unlockAchievement: async code => achievements.push(code), championsLeagueWinAchievement, playersForClub: async () => [], slotsFor: () => [], place: () => {}, rating: () => 80,
     simulateChampionsLeague: () => ({ champion: manager, assignments: [manager], eliminated: [], allMatches: [], leagueTable: [],
       screens: [{ title: "First leg", matches: [] }, { title: "Second leg", matches: [] }] }),
     teamLabelHTML: team => team.name, flagForCountry: country => country, esc: value => String(value),
@@ -280,4 +281,43 @@ test("competition screens advance automatically through the final", async () => 
   }
   assert.equal(timers.length, 0);
   assert.equal(saved.length, 1);
+  assert.deepEqual(achievements, ["first_draft", "champions_win_after_first"]);
+});
+
+test("party wins unlock only the selected pool and elimination does not unlock it", async () => {
+  const source = await readFile(new URL("../index.html", import.meta.url), "utf8");
+  const code = source.slice(source.indexOf("async function championsLeague()"), source.indexOf("/* ---- Final ---- */"));
+  for (const wins of [true, false]) {
+    const elements = new Map(), timers = [], achievements = [];
+    const app = {
+      set innerHTML(value) {
+        if (this.firstElementChild) this.firstElementChild.isConnected = false;
+        this.firstElementChild = { isConnected: true };
+        elements.clear();
+        for (const match of value.matchAll(/id="([^"]+)"/g)) elements.set(match[1], {});
+      },
+    };
+    const manager = { id: "club", name: "Club", managerName: "Manager", managerId: "member", human: true, str: 80 };
+    const other = { id: "other", name: "Other", str: 75 };
+    const context = vm.createContext({
+      S: { league: { clubs: [] }, teams: [{ name: "Manager", you: true, slots: [] }], form: "4-3-3", partyCode: "ROOM",
+        partyRoom: { memberId: "member", simulationSeed: "seed", championsDifficulty: "league-phase" } },
+      app, $: selector => elements.get(selector.slice(1)), Math,
+      unlockAchievement: async value => achievements.push(value), championsLeagueWinAchievement,
+      playersForClub: async () => [], slotsFor: () => [], place: () => {}, rating: () => 80,
+      createPartySimulationRandom: () => Math.random,
+      simulateChampionsLeague: () => ({ champion: wins ? manager : other, assignments: [manager], eliminated: wins ? [other] : [manager],
+        allMatches: [], leagueTable: [], screens: wins ? [] : [{ title: "Eliminated", matches: [], eliminated: [manager] }] }),
+      teamLabelHTML: team => team.name, flagForCountry: () => "", esc: value => String(value), pitchHTML: () => "",
+      recordSeasonResult: async () => {}, highestPartyPlacement: () => false, savePartyGame: async () => true,
+      clearPartySession: () => {}, leagues: () => {},
+      setTimeout: callback => timers.push(callback),
+    });
+    vm.runInContext(code, context);
+    await vm.runInContext("championsLeague()", context);
+    timers.shift()();
+    await new Promise(resolve => setImmediate(resolve));
+    if (!wins) await elements.get("competition-leave").onclick();
+    assert.deepEqual(achievements, wins ? ["first_draft", "champions_win_league_phase"] : ["first_draft"]);
+  }
 });

@@ -1,6 +1,10 @@
 export const ACHIEVEMENTS = [
   { code: "first_draft", category: "account", icon: "⚽", title: "First Draft", description: "Complete your first draft." },
   { code: "first_league_win", category: "league", icon: "🏆", title: "League Champion", description: "Finish first in a league." },
+  { code: "champions_win_all", category: "league", icon: "🏆", title: "Champions League: All Clubs", description: "Win the Champions League drafting from all participating clubs." },
+  { code: "champions_win_after_first", category: "league", icon: "🏆", title: "Champions League: After First Qualifying Round", description: "Win the Champions League without first qualifying round entrants in the draft pool." },
+  { code: "champions_win_after_second", category: "league", icon: "🏆", title: "Champions League: After Second Qualifying Round", description: "Win the Champions League without first or second qualifying round entrants in the draft pool." },
+  { code: "champions_win_league_phase", category: "league", icon: "🏆", title: "Champions League: League Phase", description: "Win the Champions League drafting only from direct league-phase entrants." },
   { code: "streak_7_days", category: "account", icon: "🔥", title: "Seven-Day Streak", description: "Play on seven consecutive days." },
   { code: "hat_trick", category: "player", icon: "⚽", title: "Score a hat-trick", description: "One of your players scores at least three goals in a match." },
   { code: "five_goals", category: "team", icon: "🥅", title: "Five goals", description: "Your team scores at least five goals in a match." },
@@ -14,6 +18,17 @@ export const ACHIEVEMENTS = [
 
 const codes = new Set(ACHIEVEMENTS.map(item => item.code));
 const leagueCodePattern = /^league_win:([A-Za-z0-9_-]{1,128})$/;
+
+export function championsLeagueWinAchievement(difficulty = "all") {
+  const codesByDifficulty = {
+    all: "champions_win_all",
+    "after-first": "champions_win_after_first",
+    "after-second": "champions_win_after_second",
+    "league-phase": "champions_win_league_phase",
+  };
+  if (!Object.hasOwn(codesByDifficulty, difficulty)) throw new Error("Invalid Champions League draft difficulty.");
+  return codesByDifficulty[difficulty];
+}
 
 export function leagueAchievementCode(leagueId) {
   const code = `league_win:${leagueId}`;

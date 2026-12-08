@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ACHIEVEMENTS, highestPartyPlacement, leagueAchievements, leagueIdFromAchievement, matchAchievements, recordGuestCompletedDraft, seasonAchievements, summarizeDraftStats } from "../achievement-rules.js";
+import { ACHIEVEMENTS, championsLeagueWinAchievement, highestPartyPlacement, isAchievementCode, leagueAchievements, leagueIdFromAchievement, matchAchievements, recordGuestCompletedDraft, seasonAchievements, summarizeDraftStats } from "../achievement-rules.js";
 
 test("achievements have the appropriate filter categories", () => {
   const categories = Object.fromEntries(ACHIEVEMENTS.map(item => [item.code, item.category]));
@@ -20,6 +20,18 @@ test("league achievements distinguish league seasons by ID", () => {
   assert.notEqual(achievements[0].code, achievements[1].code);
   assert.equal(achievements[0].description, "Season 2020/2021");
   assert.equal(leagueIdFromAchievement(achievements[1].code), "league-2026");
+});
+
+test("Champions League win achievements distinguish all four draft pools", () => {
+  const difficulties = ["all", "after-first", "after-second", "league-phase"];
+  const codes = difficulties.map(championsLeagueWinAchievement);
+  assert.equal(new Set(codes).size, 4);
+  assert.equal(championsLeagueWinAchievement(), codes[0]);
+  for (const code of codes) {
+    assert.ok(isAchievementCode(code));
+    assert.equal(ACHIEVEMENTS.find(item => item.code === code)?.category, "league");
+  }
+  assert.throws(() => championsLeagueWinAchievement("invalid"), /difficulty/);
 });
 
 test("season achievements distinguish league wins, unbeaten seasons, and completed party games", () => {

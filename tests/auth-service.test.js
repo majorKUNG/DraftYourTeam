@@ -450,3 +450,13 @@ test("achievement unlocks are allow-listed and idempotent", async () => {
   assert.deepEqual((await auth.getProfile(registered.user.id)).achievements, ["first_draft"]);
   await assert.rejects(auth.unlockAchievement(registered.user.id, "unknown"), AuthError);
 });
+
+test("Champions League pool achievements persist independently for accounts", async () => {
+  const auth = createAuthService(createMemoryPrisma());
+  const { user } = await auth.register("Manager_1", "secure-password");
+  for (const code of ["champions_win_all", "champions_win_after_first", "champions_win_after_second", "champions_win_league_phase"]) {
+    await auth.unlockAchievement(user.id, code);
+  }
+  assert.deepEqual((await auth.getProfile(user.id)).achievements,
+    ["champions_win_all", "champions_win_after_first", "champions_win_after_second", "champions_win_league_phase"]);
+});
