@@ -80,3 +80,33 @@ test("goals and win streak milestones use the requested match thresholds", () =>
   const loss = matchAchievements({ goalsFor: 4, goalsAgainst: 5, scorerIds: ["a", "a", "b", "b"], winStreak: 4 });
   assert.deepEqual(loss, { winStreak: 0, achievements: [] });
 });
+
+test("player and team goal milestones are cumulative and require one scorer", () => {
+  const evaluate = (goalsFor, scorerIds) => matchAchievements({ goalsFor, goalsAgainst: 0, scorerIds, winStreak: 0 }).achievements;
+  assert.deepEqual(evaluate(4, ["a", "a", "a", "a"]), ["hat_trick", "player_four_goals"]);
+  assert.deepEqual(evaluate(7, ["a", "a", "a", "a", "a", "b", "b"]),
+    ["hat_trick", "player_four_goals", "player_five_goals", "five_goals", "team_six_goals", "team_seven_goals"]);
+  assert.deepEqual(evaluate(6, ["a", "a", "a", "b", "b", "b"]), ["hat_trick", "five_goals", "team_six_goals"]);
+});
+
+test("comebacks require the specified deficit and final score in chronological order", () => {
+  const evaluate = (goalsFor, goalsAgainst, goalSides) =>
+    matchAchievements({ goalsFor, goalsAgainst, scorerIds: [], winStreak: 0, goalSides }).achievements;
+  assert.deepEqual(evaluate(3, 2, ["against", "against", "for", "for", "for"]), ["comeback_two"]);
+  assert.deepEqual(evaluate(4, 3, ["against", "against", "against", "for", "for", "for", "for"]), ["comeback_three"]);
+  assert.deepEqual(evaluate(3, 2, ["for", "against", "against", "for", "for"]), []);
+  assert.deepEqual(evaluate(2, 2, ["against", "against", "for", "for"]), []);
+  assert.deepEqual(evaluate(4, 2, ["against", "against", "for", "for", "for", "for"]), []);
+  assert.deepEqual(evaluate(4, 3, ["against", "against", "for", "against", "for", "for", "for"]), []);
+});
+
+test("lost-lead achievements require the specified lead and final loss", () => {
+  const evaluate = (goalsFor, goalsAgainst, goalSides) =>
+    matchAchievements({ goalsFor, goalsAgainst, scorerIds: [], winStreak: 1, goalSides }).achievements;
+  assert.deepEqual(evaluate(2, 3, ["for", "for", "against", "against", "against"]), ["lost_lead_two"]);
+  assert.deepEqual(evaluate(3, 4, ["for", "for", "for", "against", "against", "against", "against"]), ["lost_lead_three"]);
+  assert.deepEqual(evaluate(2, 3, ["against", "for", "for", "against", "against"]), []);
+  assert.deepEqual(evaluate(3, 4, ["for", "for", "against", "for", "against", "against", "against"]), []);
+  assert.deepEqual(evaluate(2, 2, ["for", "for", "against", "against"]), []);
+  assert.deepEqual(evaluate(2, 4, ["for", "for", "against", "against", "against", "against"]), []);
+});

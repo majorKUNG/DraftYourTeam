@@ -238,8 +238,12 @@ Signed-in users can resume or discard their latest solo draft; progress is saved
 after each round. Party-room progress is not persisted to accounts.
 The top bar tracks consecutive UTC days on which a draft is started and counts
 unlocked milestones. Each league season has its own win achievement; match
-milestones include a hat-trick, five team goals, and five- and ten-match win
-streaks within one season. There are also unbeaten-season, completed-party-game,
+milestones include a hat-trick and four or five goals by one player, five to
+seven team goals, and five- and ten-match win streaks within one season.
+Comeback achievements require winning 3–2 after trailing 0–2 or winning 4–3
+after trailing 0–3 in the same match. These match milestones also apply to
+Champions League matches. Two further achievements require losing 2–3 after
+leading 2–0 or losing 3–4 after leading 3–0 in the same match. There are also unbeaten-season, completed-party-game,
 five-solo-draft and five-party-draft achievements. Draft milestones count
 completed 11-player drafts separately by mode and do not retroactively count
 games completed before tracking was added. Guest stats are stored locally in

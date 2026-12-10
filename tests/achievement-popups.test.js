@@ -78,6 +78,17 @@ test("new achievements are queued once and each remains visible for two seconds"
   assert.equal(h.timers.length, 0);
 });
 
+test("new match achievements are saved and displayed for guests", async () => {
+  const h = createHarness({ stats: { streak: 0, achievements: [], completedDrafts: { solo: [], party: [] } } });
+  await vm.runInContext('unlockAchievement("comeback_three")', h.context);
+  await vm.runInContext('unlockAchievement("lost_lead_two")', h.context);
+  assert.deepEqual(h.stats().achievements, ["comeback_three", "lost_lead_two"]);
+  assert.match(h.container.innerHTML, /Never back down/);
+  h.runTimer(2250);
+  h.runTimer(250);
+  assert.match(h.container.innerHTML, /Throw the water bottle/);
+});
+
 test("guest streak and completed draft achievements produce popups after saving", async () => {
   const yesterday = new Date();
   yesterday.setUTCDate(yesterday.getUTCDate() - 1);

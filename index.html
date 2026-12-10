@@ -1671,7 +1671,8 @@ async function league(){
   updateMatchdayTable(results,`Matchday ${d+1} of ${days.length}`);
   if(mine){
    const isHome=Boolean(mine.A.you);
-   const matchResult=matchAchievements({goalsFor:isHome?mine.ga:mine.gb,goalsAgainst:isHome?mine.gb:mine.ga,scorerIds:mine.ev.filter(event=>event.t===(isHome?"h":"a")).map(event=>event.playerId),winStreak});
+   const mySide=isHome?"h":"a";
+   const matchResult=matchAchievements({goalsFor:isHome?mine.ga:mine.gb,goalsAgainst:isHome?mine.gb:mine.ga,scorerIds:mine.ev.filter(event=>event.t===mySide).map(event=>event.playerId),goalSides:mine.ev.map(event=>event.t===mySide?"for":"against"),winStreak});
    winStreak=matchResult.winStreak;
    for(const code of matchResult.achievements)await unlockAchievement(code);
   }
@@ -1698,7 +1699,7 @@ async function championsLeague(){
  const mine=result.assignments.find(team=>team.managerId===myId);
  if(!mine)throw new Error("Your assigned Champions League club is unavailable.");
  const session=S;
- let screen=-1,eliminated=false,savePromise=null;
+ let screen=-1,eliminated=false,savePromise=null,winStreak=0;
  const displayName=team=>team.managerName||team.name;
  const label=(team,className="team-label",size=22)=>team.managerName
   ?`<span class="${className}">${flagForCountry(team.country)}<span>${esc(team.managerName)}</span></span>`
@@ -1763,11 +1764,16 @@ async function championsLeague(){
      for(let i=0;i<count;i++){
       let choice=eventRandom()*weights.reduce((sum,weight)=>sum+weight,0),index=0;
       while(index<weights.length-1&&(choice-=weights[index])>0)index++;
-      events.push({m:1+Math.floor(eventRandom()*89),n:players[index]?.name||"Unknown scorer",t:side});
+      events.push({m:1+Math.floor(eventRandom()*89),n:players[index]?.name||"Unknown scorer",playerId:players[index]?.playerId||players[index]?.id,t:side});
      }
     }
     events.sort((a,b)=>a.m-b.m);
     await showMatchPopup(current.title,myMatch.home,myMatch.away,events,label,displayName);
+    if(S!==session||!marker.isConnected)return;
+    const isHome=myMatch.home.id===mine.id,mySide=isHome?"h":"a";
+    const matchResult=matchAchievements({goalsFor:isHome?myMatch.homeGoals:myMatch.awayGoals,goalsAgainst:isHome?myMatch.awayGoals:myMatch.homeGoals,scorerIds:events.filter(event=>event.t===mySide).map(event=>event.playerId),goalSides:events.map(event=>event.t===mySide?"for":"against"),winStreak});
+    winStreak=matchResult.winStreak;
+    for(const code of matchResult.achievements)await unlockAchievement(code);
     if(S!==session||!marker.isConnected)return;
    }
    const table=current.table?`<div class="card"><table><tr><th>#</th><th>Club</th><th>P</th><th>W</th><th>D</th><th>L</th><th>GD</th><th>Pts</th></tr>${current.table.map((row,index)=>`<tr class="${row.team.id===mine.id?"me":""}"><td>${index+1}</td><td>${label(row.team)}</td><td>${row.played}</td><td>${row.wins}</td><td>${row.draws}</td><td>${row.losses}</td><td>${row.gf-row.ga}</td><td><b>${row.points}</b></td></tr>`).join("")}</table></div>`:"";

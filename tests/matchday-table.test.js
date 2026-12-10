@@ -12,7 +12,7 @@ function createLeague({ teamCount = 2, reducedMotion = false } = {}) {
     name: `Team ${index}`, you: index === 0, human: 1,
     slots: [{ p: { id: `player-${index}`, name: `Player ${index}`, pos: "ST", r: 80 } }]
   }));
-  const sleeps = [], animations = [];
+  const sleeps = [], animations = [], matchInputs = [];
   let rows = [], popup = null, html = "";
   const app = {
     set innerHTML(value) {
@@ -37,7 +37,7 @@ function createLeague({ teamCount = 2, reducedMotion = false } = {}) {
     S, app, Math: math, goalWeights: { ST: 6 },
     sleep: ms => new Promise(resolve => sleeps.push({ ms, resolve })),
     unlockAchievement: async () => {},
-    matchAchievements: () => ({ winStreak: 0, achievements: [] }),
+    matchAchievements: input => { matchInputs.push(input); return { winStreak: 0, achievements: [] }; },
     matchMedia: () => ({ matches: reducedMotion }),
     teamLabelHTML: team => team.name,
     esc: value => String(value),
@@ -53,7 +53,7 @@ function createLeague({ teamCount = 2, reducedMotion = false } = {}) {
     }
   });
   vm.runInContext(leagueCode, context);
-  return { context, teams, sleeps, animations, app, popup: () => popup };
+  return { context, teams, sleeps, animations, matchInputs, app, popup: () => popup };
 }
 
 async function advance(h, delay) {
@@ -115,6 +115,8 @@ test("standings and other results update after the match popup, with moving rows
   assert.deepEqual(h.animations.map(animation => animation.team), ["1", "0"]);
   assert.equal(h.animations[0].frames[0].transform, "translateY(30px)");
   assert.equal(h.animations[1].frames[0].transform, "translateY(-30px)");
+  assert.deepEqual(Array.from(h.matchInputs[0].goalSides), ["against"]);
+  assert.deepEqual(Array.from(h.matchInputs[0].scorerIds), []);
 });
 
 test("a bye updates the other matches without a popup and respects reduced motion", () => {

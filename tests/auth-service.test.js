@@ -460,3 +460,11 @@ test("Champions League pool achievements persist independently for accounts", as
   assert.deepEqual((await auth.getProfile(user.id)).achievements,
     ["champions_win_all", "champions_win_after_first", "champions_win_after_second", "champions_win_league_phase"]);
 });
+
+test("new match achievements are accepted and saved for accounts", async () => {
+  const auth = createAuthService(createMemoryPrisma());
+  const { user } = await auth.register("Manager_1", "secure-password");
+  const codes = ["player_four_goals", "player_five_goals", "team_six_goals", "team_seven_goals", "comeback_two", "comeback_three", "lost_lead_two", "lost_lead_three"];
+  for (const code of codes) await auth.unlockAchievement(user.id, code);
+  assert.deepEqual((await auth.getProfile(user.id)).achievements, codes);
+});

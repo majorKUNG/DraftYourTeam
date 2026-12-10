@@ -7,7 +7,15 @@ export const ACHIEVEMENTS = [
   { code: "champions_win_league_phase", category: "league", icon: "🏆", title: "Champions League: League Phase", description: "Win the Champions League drafting only from direct league-phase entrants." },
   { code: "streak_7_days", category: "account", icon: "🔥", title: "Seven-Day Streak", description: "Play on seven consecutive days." },
   { code: "hat_trick", category: "player", icon: "⚽", title: "Score a hat-trick", description: "One of your players scores at least three goals in a match." },
+  { code: "player_four_goals", category: "player", icon: "⚽", title: "Is that Haalands debut?", description: "One of your players scores at least four goals in a match." },
+  { code: "player_five_goals", category: "player", icon: "⚽", title: "give that man a contract", description: "One of your players scores at least five goals in a match." },
   { code: "five_goals", category: "team", icon: "🥅", title: "Five goals", description: "Your team scores at least five goals in a match." },
+  { code: "team_six_goals", category: "team", icon: "🥅", title: "Is this tennis?", description: "Your team scores at least six goals in a match." },
+  { code: "team_seven_goals", category: "team", icon: "🥅", title: "first six and then seven... six.. se...", description: "Your team scores at least seven goals in a match." },
+  { code: "comeback_two", category: "team", icon: "🔥", title: "Comeback king", description: "Win 3–2 after trailing 0–2 in the same match." },
+  { code: "comeback_three", category: "team", icon: "🔥", title: "Never back down", description: "Win 4–3 after trailing 0–3 in the same match." },
+  { code: "lost_lead_two", category: "team", icon: "💧", title: "Throw the water bottle", description: "Lose 2–3 after leading 2–0 in the same match." },
+  { code: "lost_lead_three", category: "team", icon: "🤐", title: "Silent treatment", description: "Lose 3–4 after leading 3–0 in the same match." },
   { code: "win_streak_5", category: "team", icon: "🔥", title: "5 win streak", description: "Win five consecutive matches in one season." },
   { code: "win_streak_10", category: "team", icon: "🔥", title: "10 win streak", description: "Win ten consecutive matches in one season." },
   { code: "unbeaten", category: "team", icon: "🛡️", title: "Unbeaten", description: "Finish a league season without a loss." },
@@ -54,15 +62,33 @@ export function leagueAchievements(leagues) {
   }));
 }
 
-export function matchAchievements({ goalsFor, goalsAgainst, scorerIds, winStreak }) {
+export function matchAchievements({ goalsFor, goalsAgainst, scorerIds, winStreak, goalSides = [] }) {
   const nextWinStreak = goalsFor > goalsAgainst ? winStreak + 1 : 0;
   const achievements = [];
   const counts = new Map();
   for (const id of scorerIds) {
     if (id) counts.set(id, (counts.get(id) || 0) + 1);
   }
-  if ([...counts.values()].some(count => count >= 3)) achievements.push("hat_trick");
+  const mostGoals = Math.max(0, ...counts.values());
+  if (mostGoals >= 3) achievements.push("hat_trick");
+  if (mostGoals >= 4) achievements.push("player_four_goals");
+  if (mostGoals >= 5) achievements.push("player_five_goals");
   if (goalsFor >= 5) achievements.push("five_goals");
+  if (goalsFor >= 6) achievements.push("team_six_goals");
+  if (goalsFor >= 7) achievements.push("team_seven_goals");
+  let scored = 0, conceded = 0, downTwo = false, downThree = false, upTwo = false, upThree = false;
+  for (const side of goalSides) {
+    if (side === "for") scored++;
+    else if (side === "against") conceded++;
+    if (scored === 0 && conceded === 2) downTwo = true;
+    if (scored === 0 && conceded === 3) downThree = true;
+    if (scored === 2 && conceded === 0) upTwo = true;
+    if (scored === 3 && conceded === 0) upThree = true;
+  }
+  if (goalsFor === 3 && goalsAgainst === 2 && downTwo) achievements.push("comeback_two");
+  if (goalsFor === 4 && goalsAgainst === 3 && downThree) achievements.push("comeback_three");
+  if (goalsFor === 2 && goalsAgainst === 3 && upTwo) achievements.push("lost_lead_two");
+  if (goalsFor === 3 && goalsAgainst === 4 && upThree) achievements.push("lost_lead_three");
   if (nextWinStreak >= 5) achievements.push("win_streak_5");
   if (nextWinStreak >= 10) achievements.push("win_streak_10");
   return { winStreak: nextWinStreak, achievements };
