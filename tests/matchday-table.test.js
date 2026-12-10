@@ -3,14 +3,17 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import vm from "node:vm";
 import { highestPartyPlacement } from "../achievement-rules.js";
+import { slotsFor } from "../formation-positions.js";
+import { createPartySimulationRandom } from "../party-simulation-random.js";
+import { simulateMatch } from "../score-simulation.js";
 
 const source = await readFile(new URL("../index.html", import.meta.url), "utf8");
-const leagueCode = source.slice(source.indexOf("const pois="), source.indexOf("/* ---- Final ---- */"));
+const leagueCode = source.slice(source.indexOf("function rating(t)"), source.indexOf("/* ---- Final ---- */"));
 
 function createLeague({ teamCount = 2, reducedMotion = false } = {}) {
   const teams = Array.from({ length: teamCount }, (_, index) => ({
     name: `Team ${index}`, you: index === 0, human: 1,
-    slots: [{ p: { id: `player-${index}`, name: `Player ${index}`, pos: "ST", r: 80 } }]
+    slots: [{ pos: "ST", p: { id: `player-${index}`, name: `Player ${index}`, pos: "ST", r: 80 } }]
   }));
   const sleeps = [], animations = [], matchInputs = [];
   let rows = [], popup = null, html = "";
@@ -34,7 +37,7 @@ function createLeague({ teamCount = 2, reducedMotion = false } = {}) {
   math.random = () => values.shift() ?? 0.1;
   const S = { league: { id: "league", clubs: teams.map(team => ({ name: team.name })) }, teams, form: "test" };
   const context = vm.createContext({
-    S, app, Math: math, goalWeights: { ST: 6 },
+    S, app, Math: math, goalWeights: { ST: 6 }, simulateMatch,
     sleep: ms => new Promise(resolve => sleeps.push({ ms, resolve })),
     unlockAchievement: async () => {},
     matchAchievements: input => { matchInputs.push(input); return { winStreak: 0, achievements: [] }; },
@@ -55,6 +58,140 @@ function createLeague({ teamCount = 2, reducedMotion = false } = {}) {
   vm.runInContext(leagueCode, context);
   return { context, teams, sleeps, animations, matchInputs, app, popup: () => popup };
 }
+
+test("shared match simulation preserves home advantage with equal ratings", () => {
+  const team = { str: 60 };
+  const game = simulateMatch(team, team, () => 0.5);
+  assert.equal(game.homeGoals, 1);
+  assert.equal(game.awayGoals, 1);
+  assert.ok(Math.abs(game.homeXG - 1.25 * Math.exp(0.08)) < 1e-12);
+  assert.ok(Math.abs(game.awayXG - 1.25 * Math.exp(-0.08)) < 1e-12);
+});
+
+function ratedTeam(ratings, formation = "4-3-3") {
+  const slots = slotsFor(formation).map(slot => ({
+    ...slot, p: { r: ratings[slot.pos] ?? 70 },
+  }));
+  return { str: slots.reduce((sum, slot) => sum + slot.p.r, 0) / slots.length, slots };
+}
+
+function uniformTeam(rating, formation = "4-3-3") {
+  return ratedTeam(Object.fromEntries(slotsFor(formation).map(slot => [slot.pos, rating])), formation);
+}
+
+test("attacking, midfield, defensive and goalkeeper ratings affect the appropriate expected goals", () => {
+  const base = ratedTeam({});
+  const match = (home, away) => simulateMatch(home, away, () => 0.1);
+  const normal = match(base, base);
+  const strongerAttack = match(ratedTeam({ LW: 90, ST: 90, RW: 90 }), base);
+  const strongerMidfield = match(ratedTeam({ CM: 90, CDM: 90 }), base);
+  const strongerDefence = match(base, ratedTeam({ LB: 90, CB: 90, RB: 90 }));
+  const strongerKeeper = match(base, ratedTeam({ GK: 90 }));
+  assert.ok(strongerAttack.homeXG > normal.homeXG);
+  assert.equal(strongerAttack.awayXG, normal.awayXG);
+  assert.ok(strongerMidfield.homeXG > normal.homeXG);
+  assert.ok(strongerMidfield.awayXG < normal.awayXG);
+  assert.ok(strongerDefence.homeXG < normal.homeXG);
+  assert.ok(strongerKeeper.homeXG < normal.homeXG);
+});
+
+test("slot positions, penalties and empty slots use effective starting-XI ratings", () => {
+  const base = ratedTeam({});
+  const outOfPosition = ratedTeam({});
+  const attacker = outOfPosition.slots.find(slot => slot.pos === "ST");
+  attacker.p = { r: 60, overallRating: 70, position: "CB" };
+  const empty = ratedTeam({});
+  empty.slots.find(slot => slot.pos === "ST").p = null;
+  const normal = simulateMatch(base, base, () => 0.1);
+  const penalized = simulateMatch(outOfPosition, base, () => 0.1);
+  const unfilled = simulateMatch(empty, base, () => 0.1);
+  assert.ok(penalized.homeXG < normal.homeXG);
+  assert.equal(penalized.homeXG, unfilled.homeXG);
+  assert.throws(() => simulateMatch({ str: 70, slots: [{ pos: "unknown", p: null }] }, base), /Unknown formation position/);
+  assert.throws(() => simulateMatch({ str: 70, slots: [{ pos: "ST", p: {} }] }, base), /Player rating is unavailable/);
+});
+
+test("absent position groups fall back to overall strength", () => {
+  const partial = { str: 70, slots: [{ pos: "ST", p: { r: 70 } }] };
+  const opponent = { str: 70 };
+  const game = simulateMatch(partial, opponent, () => 0.1);
+  const fallback = simulateMatch(opponent, opponent, () => 0.1);
+  assert.equal(game.homeXG, fallback.homeXG);
+  assert.equal(game.awayXG, fallback.awayXG);
+});
+
+test("seeded matches favor stronger teams while allowing draws and upsets", () => {
+  const strong = ratedTeam({ LW: 85, ST: 85, RW: 85, CM: 85, CDM: 85, LB: 85, CB: 85, RB: 85, GK: 85 });
+  const weak = ratedTeam({ LW: 65, ST: 65, RW: 65, CM: 65, CDM: 65, LB: 65, CB: 65, RB: 65, GK: 65 });
+  const random = createPartySimulationRandom({ simulationSeed: "score-balance" });
+  const outcomes = { wins: 0, draws: 0, losses: 0 };
+  for (let i = 0; i < 10000; i++) {
+    const game = simulateMatch(strong, weak, random);
+    outcomes[game.homeGoals > game.awayGoals ? "wins" : game.homeGoals === game.awayGoals ? "draws" : "losses"]++;
+  }
+  assert.ok(outcomes.wins > 8000 && outcomes.wins < 8700, JSON.stringify(outcomes));
+  assert.ok(outcomes.draws > 900, JSON.stringify(outcomes));
+  assert.ok(outcomes.losses > 300, JSON.stringify(outcomes));
+});
+
+test("two-legged qualifying favors stronger lineups without eliminating upsets", () => {
+  const stronger = uniformTeam(80, "4-3-3");
+  for (const [difference, min, max] of [[0, 0.48, 0.52], [5, 0.63, 0.68], [10, 0.76, 0.81], [20, 0.925, 0.96]]) {
+    const weaker = uniformTeam(80 - difference, "4-4-2");
+    const random = createPartySimulationRandom({ simulationSeed: `qualifier-regression-${difference}` });
+    let advanced = 0;
+    for (let i = 0; i < 20000; i++) {
+      const first = simulateMatch(stronger, weaker, random);
+      const second = simulateMatch(weaker, stronger, random);
+      const goalsFor = first.homeGoals + second.awayGoals;
+      const goalsAgainst = first.awayGoals + second.homeGoals;
+      if (goalsFor > goalsAgainst || (goalsFor === goalsAgainst && random() < 0.5)) advanced++;
+    }
+    const rate = advanced / 20000;
+    assert.ok(rate >= min && rate <= max, `${difference}-point advantage: ${rate}`);
+  }
+});
+
+test("full league seasons favor stronger lineups while preserving variety", () => {
+  const teams = [86, 85, 84, 82, 82, 81, 81, 80, 80, 80, 80, 80, 79, 79, 79, 78, 78, 76, 75, 74]
+    .map(rating => uniformTeam(rating));
+  let bestTopFour = 0, topFourChampions = 0, goals = 0;
+  for (let season = 0; season < 400; season++) {
+    const random = createPartySimulationRandom({ simulationSeed: `league-strength-regression-${season}` });
+    const table = teams.map((team, index) => ({ index, points: 0, gf: 0, ga: 0 }));
+    for (let home = 0; home < teams.length; home++) {
+      for (let away = 0; away < teams.length; away++) {
+        if (home === away) continue;
+        const game = simulateMatch(teams[home], teams[away], random);
+        const h = table[home], a = table[away];
+        h.gf += game.homeGoals; h.ga += game.awayGoals;
+        a.gf += game.awayGoals; a.ga += game.homeGoals;
+        if (game.homeGoals > game.awayGoals) h.points += 3;
+        else if (game.homeGoals < game.awayGoals) a.points += 3;
+        else { h.points++; a.points++; }
+        goals += game.homeGoals + game.awayGoals;
+      }
+    }
+    const ranked = [...table].sort((a, b) => b.points - a.points ||
+      (b.gf - b.ga) - (a.gf - a.ga) || b.gf - a.gf);
+    if (ranked.findIndex(row => row.index === 0) < 4) bestTopFour++;
+    if (ranked[0].index < 4) topFourChampions++;
+  }
+  assert.ok(bestTopFour >= 280 && bestTopFour <= 340, `best team top-four finishes: ${bestTopFour}`);
+  assert.ok(topFourChampions >= 300 && topFourChampions <= 360, `top-four-rated champions: ${topFourChampions}`);
+  const goalsPerMatch = goals / (400 * teams.length * (teams.length - 1));
+  assert.ok(goalsPerMatch > 2.2 && goalsPerMatch < 3.1, `goals per match: ${goalsPerMatch}`);
+});
+
+test("the same party seed produces the same match scores", () => {
+  const home = ratedTeam({ ST: 85 });
+  const away = ratedTeam({ CB: 80 });
+  const scores = () => {
+    const random = createPartySimulationRandom({ simulationSeed: "shared-match" });
+    return Array.from({ length: 10 }, () => simulateMatch(home, away, random));
+  };
+  assert.deepEqual(scores(), scores());
+});
 
 async function advance(h, delay) {
   const timer = h.sleeps.shift();

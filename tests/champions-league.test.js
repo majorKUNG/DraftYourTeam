@@ -123,6 +123,22 @@ test("qualifiers, league phase and seeded knockout rounds produce one champion c
   assert.equal(last.matches[0].winner.id, a.champion.id);
 });
 
+test("Champions League matches use the assigned manager's starting-XI ratings", () => {
+  const competition = fakeCompetition();
+  const slots = [{ pos: "GK", p: { r: 80 } }, { pos: "CB", p: { r: 80 } },
+    { pos: "CM", p: { r: 80 } }, { pos: "ST", p: { r: 95 } }];
+  const manager = { name: "One", managerId: "one", str: 80, slots };
+  const result = simulateChampionsLeague(competition, [manager], random("manager-slots"));
+  const game = result.screens[0].matches.find(item => item.home.human || item.away.human);
+  const opponent = game.home.human ? game.away : game.home;
+  const expectedGoals = game.home.human ? game.homeXG : game.awayXG;
+  const attack = 95 * 0.7 + 80 * 0.3;
+  const venue = game.home.human ? 0.08 : -0.08;
+  const strength = (attack - 50) * 0.03 + (50 - opponent.str) * 0.03 +
+    (80 - opponent.str) * 0.006 + venue;
+  assert.ok(Math.abs(expectedGoals - 1.25 * Math.exp(strength)) < 1e-12);
+});
+
 test("party rooms expose and select the competition without changing domestic leagues", async () => {
   const competition = { ...fakeCompetition(), id: "champions-league-2026-27", name: "Champions League", season: "2026/2027", countryCode: null };
   const league = { id: "domestic", name: "Domestic", season: "2026/2027", countryCode: "se", clubs: competition.clubs.slice(0, 12) };
@@ -238,6 +254,7 @@ test("manager matches show a popup and one highlighted aggregate winner", async 
   assert.equal(popups[0][3].length, 3);
   assert.match(app.html, /\[Sweden\]<span>Manager<\/span>/);
   assert.match(app.html, /agg 3–2/);
+  assert.match(app.html, /class="pl match-result manager-match" role="group" aria-label="Manager match"/);
   assert.equal((app.html.match(/tie-winner/g) || []).length, 1);
   assert.doesNotMatch(app.html, /Winner:|Original club/);
   assert.equal(elements.has("competition-next"), false);
@@ -246,6 +263,47 @@ test("manager matches show a popup and one highlighted aggregate winner", async 
   timers.shift()();
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(app.html, "<h1>Another page</h1>");
+});
+
+test("party manager matches are highlighted in qualifying and knockouts, but not the league phase", async () => {
+  const source = await readFile(new URL("../index.html", import.meta.url), "utf8");
+  const code = source.slice(source.indexOf("async function championsLeague()"), source.indexOf("/* ---- Final ---- */"));
+  const timers = [];
+  const app = {
+    set innerHTML(value) {
+      if (this.firstElementChild) this.firstElementChild.isConnected = false;
+      this.firstElementChild = { isConnected: true };
+      this.html = value;
+    },
+  };
+  const mine = { id: "mine", name: "Mine", managerName: "Me", managerId: "member", human: true, slots: [] };
+  const other = { id: "other", name: "Other", managerName: "Friend", managerId: "friend", human: true, slots: [] };
+  const bot1 = { id: "bot1", name: "Bot 1", slots: [] };
+  const bot2 = { id: "bot2", name: "Bot 2", slots: [] };
+  const game = (home, away) => ({ home, away, homeGoals: 0, awayGoals: 0 });
+  const screens = [
+    { title: "First qualifying round", matches: [game(mine, bot1), game(bot2, other), game(bot1, bot2)] },
+    { title: "League phase", matches: [game(mine, bot1)], table: [] },
+    { title: "Knockout play-offs", matches: [game(mine, other), game(bot1, bot2)] },
+  ];
+  const S = { league: { clubs: [] }, teams: [{ name: "Me", managerId: "member", you: true, slots: [] }],
+    form: "4-3-3", partyCode: "ROOM", partyRoom: { memberId: "member", simulationSeed: "seed" } };
+  const context = vm.createContext({
+    S, app, Math, unlockAchievement: async () => {}, playersForClub: async () => [],
+    slotsFor: () => [], place: () => {}, rating: () => 80, createPartySimulationRandom: () => () => 0.5,
+    goalWeights: {}, matchAchievements, showMatchPopup: async () => {},
+    simulateChampionsLeague: () => ({ champion: mine, assignments: [mine, other], eliminated: [], allMatches: [], leagueTable: [], screens }),
+    teamLabelHTML: team => team.name, flagForCountry: () => "", esc: value => String(value),
+    setTimeout: callback => timers.push(callback),
+  });
+  vm.runInContext(code, context);
+  await vm.runInContext("championsLeague()", context);
+  for (const [index, expected] of [2, 0, 1].entries()) {
+    timers.shift()();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal((app.html.match(/class="pl match-result manager-match"/g) || []).length, expected, `screen ${index}`);
+    assert.equal((app.html.match(/class="pl match-result"/g) || []).length, screens[index].matches.length - expected);
+  }
 });
 
 test("Champions League evaluates the manager's away comeback from popup goal order", async () => {

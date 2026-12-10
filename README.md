@@ -189,6 +189,19 @@ show each manager's picks in order with their draft clubs and available emblems.
 Older games show players by formation position because pick order and clubs
 were not recorded.
 
+### Match simulation
+
+Domestic and Champions League matches use the same score model. It averages
+effective starting-XI ratings by assigned formation position, counting an empty
+slot as 60. Attack is 70% attackers and 30% midfield; defence is 70% defenders
+and 30% goalkeeper. Attacking strength, opposing defence, midfield advantage
+and home advantage determine each team's expected goals. Actual scores are
+sampled from Poisson distributions, so draws and upsets remain possible.
+Stronger lineups have a larger expected-goals advantage but are not guaranteed
+to win or advance; level knockout aggregates use a random penalty winner.
+When a position group is absent, the overall team rating is used for that
+group. The overall rating still determines Champions League pots.
+
 ### Champions League
 
 Select **Champions League** in solo mode or from a party room's league picker.
@@ -228,7 +241,8 @@ available. Knockout pairings and tie-breakers are game approximations.
 Each manager's matches use the same animated score and goal-scorer popup as
 domestic drafts. Scorers are generated for playback without changing the
 shared simulation results. Second-leg rows show both the match and aggregate
-score and highlight the tie winner; a tied aggregate is decided on penalties.
+score and highlight the tie winner; qualifying and knockout results involving
+any manager are also highlighted. A tied aggregate is decided on penalties.
 Recent party-game rankings order teams by elimination stage, not league-phase
 points; their match totals cover the whole competition.
 

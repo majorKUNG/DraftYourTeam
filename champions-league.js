@@ -1,3 +1,5 @@
+import { simulateMatch } from "./score-simulation.js";
+
 // Four groups of nine vertices. Every vertex plays twice against every group.
 const FIXTURES = [
   [[0,10],[1,2],[11,21],[20,30],[19,29],[27,28],[8,9],[26,18],[16,17],[7,35],[12,31],[3,22],[13,32],[4,23],[14,33],[5,24],[6,25],[15,34]],
@@ -91,21 +93,6 @@ export function drawLeaguePhase(teams, random = Math.random) {
   };
 }
 
-function goals(mean, random) {
-  const limit = Math.exp(-mean);
-  let count = 0, value = 1;
-  do { count++; value *= random(); } while (value > limit);
-  return count - 1;
-}
-
-function match(home, away, random) {
-  return {
-    home, away,
-    homeGoals: goals(1.3 * Math.exp((home.str - away.str) / 18) + 0.1, random),
-    awayGoals: goals(1.1 * Math.exp((away.str - home.str) / 18) + 0.1, random),
-  };
-}
-
 function pairsFor(teams, random) {
   const remaining = shuffle(teams, random);
   function pair(items) {
@@ -164,8 +151,8 @@ export function simulateChampionsLeague(competition, managers, random = Math.ran
   }));
   const screens = [], allMatches = [], eliminated = [];
   function ties(title, pairs, final = false) {
-    const firstLeg = pairs.map(([home, away]) => match(home, away, random));
-    const secondLeg = final ? [] : pairs.map(([home, away]) => match(away, home, random));
+    const firstLeg = pairs.map(([home, away]) => simulateMatch(home, away, random));
+    const secondLeg = final ? [] : pairs.map(([home, away]) => simulateMatch(away, home, random));
     allMatches.push(...firstLeg, ...secondLeg);
     screens.push({ title: `${title}${final ? "" : " · first leg"}`, matches: firstLeg });
     const winners = pairs.map(([home, away], i) => {
@@ -191,7 +178,7 @@ export function simulateChampionsLeague(competition, managers, random = Math.ran
   const draw = drawLeaguePhase(leagueTeams, random);
   const table = new Map(leagueTeams.map(team => [team.id, { team, played: 0, wins: 0, draws: 0, losses: 0, gf: 0, ga: 0, points: 0, awayGoals: 0, awayWins: 0, opponents: [] }]));
   for (const [index, day] of draw.days.entries()) {
-    const matches = day.map(([home, away]) => match(home, away, random));
+    const matches = day.map(([home, away]) => simulateMatch(home, away, random));
     allMatches.push(...matches);
     matches.forEach(game => updateTable(table, game));
     screens.push({ title: `League phase · matchday ${index + 1} of 8`, matches,

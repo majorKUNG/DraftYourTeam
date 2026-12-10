@@ -747,7 +747,7 @@ input {
 input,
 select {
   background: var(--input);
-  border: 1px solid var(--line);
+  border: none;
   border-radius: 8px;
   padding: 10px;
   width: 100%;
@@ -1356,6 +1356,12 @@ tr.me td {
 .match-result {
   align-items: center;
   gap: 8px;
+}
+
+.match-result.manager-match {
+  background: color-mix(in srgb, var(--acc) 10%, transparent);
+  border-color: color-mix(in srgb, var(--acc) 45%, var(--line));
+  border-left: 4px solid var(--acc);
 }
 
 .match-result-side {

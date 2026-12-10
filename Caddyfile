@@ -6,7 +6,7 @@
 		}
 	}
 
-	@frontend path / /index.html /formations /league-teams /style.css /formation-positions.js /party-simulation-random.js /draft-clubs.js /achievement-rules.js /champions-league-data.js /champions-league.js /club-emblem-map.json /manifest.webmanifest /service-worker.js /offline.html /@vite/client /node_modules/vite/dist/client/env.mjs /node_modules/flag-icons/css/flag-icons.min.css
+	@frontend path / /index.html /formations /league-teams /style.css /formation-positions.js /party-simulation-random.js /score-simulation.js /draft-clubs.js /achievement-rules.js /champions-league-data.js /champions-league.js /club-emblem-map.json /manifest.webmanifest /service-worker.js /offline.html /@vite/client /node_modules/vite/dist/client/env.mjs /node_modules/flag-icons/css/flag-icons.min.css
 	handle @frontend {
 		reverse_proxy 127.0.0.1:5174
 	}

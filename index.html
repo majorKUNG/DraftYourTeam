@@ -29,6 +29,7 @@ import {
  slotsFor
 } from "./formation-positions.js";
 import { createPartySimulationRandom } from "./party-simulation-random.js";
+import { simulateMatch } from "./score-simulation.js";
 import { eligibleDraftClubs } from "./draft-clubs.js";
 import { CHAMPIONS_LEAGUE_ID, championsLeagueDraftClubs } from "./champions-league-data.js";
 import { simulateChampionsLeague } from "./champions-league.js";
@@ -1567,7 +1568,6 @@ async function draft(){
  }
 }
 /* ---- League ---- */
-const pois=(l,random=Math.random)=>{let L=Math.exp(-l),k=0,p=1;do{k++;p*=random()}while(p>L);return k-1};
 function rating(t){const v=t.slots.map(s=>s.p?s.p.r:60);return v.reduce((a,b)=>a+b,0)/v.length}
 function scheduleForTeamCount(count){
  const ids=Array.from({length:count},(_,i)=>i);
@@ -1594,22 +1594,22 @@ async function showMatchPopup(title,homeTeam,awayTeam,events,label,displayName){
  let homeScore=0,awayScore=0;
  if(events.length){
   for(const e of events){
-   await sleep(175);
+   await sleep(175); // Simulate time between goal events
    const home=e.t==="h",team=home?homeTeam:awayTeam;
    const minute=`<span class="goal-minute">${e.m}’</span>`;
    const details=`<span class="goal-details"><strong>${esc(e.n)}</strong><span>${esc(displayName(team))}</span></span>`;
    const goal=document.createElement("div");goal.className=`goal-event ${home?"home":"away"}`;
    goal.innerHTML=home?`${minute}${details}`:`${details}${minute}`;
    goals.appendChild(goal);
-   await sleep(90);
+   await sleep(90); // Simulate time for goal animation
    if(home)homeScore++;else awayScore++;
    score.textContent=`${homeScore}–${awayScore}`;
    score.classList.remove("score-bump");void score.offsetWidth;score.classList.add("score-bump");
   }
-  await sleep(700);
+  await sleep(700); // Simulate time after all goal events
  }else{
   goals.innerHTML="<div class='no-goals'>No goals</div>";
-  await sleep(1200);
+  await sleep(1200); // Simulate time when there are no goals
  }
  p.remove();
 }
@@ -1656,7 +1656,7 @@ async function league(){
   app.querySelector("h2").textContent=`Matchday ${d+1} of ${days.length}`;
   app.querySelector(".matchday-results")?.remove();
   const out=[];let mine=null;
-  for(const [a,b] of days[d]){const A=T[a],B=T[b],ga=pois(1.3*Math.exp((A.str-B.str)/18)+.1,random),gb=pois(1.1*Math.exp((B.str-A.str)/18)+.1,random);
+  for(const [a,b] of days[d]){const A=T[a],B=T[b],game=simulateMatch(A,B,random),ga=game.homeGoals,gb=game.awayGoals;
    const ev=[];const sc=(t,n)=>{const pool=t.slots.map(s=>s.p).filter(Boolean),w=pool.map(p=>goalWeights[p.pos]);
     for(let i=0;i<n;i++){let x=random()*w.reduce((p,q)=>p+q,0),k=0;while((x-=w[k])>0&&k<w.length-1)k++;ev.push({m:1+random()*89|0,n:pool[k].name,playerId:pool[k].playerId||pool[k].id,t:t===A?"h":"a"})}};
    sc(A,ga);sc(B,gb);ev.sort((p,q)=>p.m-q.m);
@@ -1777,7 +1777,10 @@ async function championsLeague(){
     if(S!==session||!marker.isConnected)return;
    }
    const table=current.table?`<div class="card"><table><tr><th>#</th><th>Club</th><th>P</th><th>W</th><th>D</th><th>L</th><th>GD</th><th>Pts</th></tr>${current.table.map((row,index)=>`<tr class="${row.team.id===mine.id?"me":""}"><td>${index+1}</td><td>${label(row.team)}</td><td>${row.played}</td><td>${row.wins}</td><td>${row.draws}</td><td>${row.losses}</td><td>${row.gf-row.ga}</td><td><b>${row.points}</b></td></tr>`).join("")}</table></div>`:"";
-   const matches=current.matches.map(game=>`<div class="pl match-result"><span class="match-result-side ${game.winner?.id===game.home.id?"tie-winner":""}">${label(game.home)}</span><span class="competition-score"><b>${game.homeGoals}–${game.awayGoals}</b>${game.aggregate?`<small>agg ${game.aggregate.home}–${game.aggregate.away}${game.penalties?" · pens":""}</small>`:game.penalties?"<small>pens</small>":""}</span><span class="match-result-side away ${game.winner?.id===game.away.id?"tie-winner":""}">${label(game.away)}</span></div>`).join("");
+   const matches=current.matches.map(game=>{
+    const managerMatch=!current.table&&(game.home.human||game.away.human);
+    return`<div class="pl match-result${managerMatch?" manager-match":""}"${managerMatch?' role="group" aria-label="Manager match"':""}><span class="match-result-side ${game.winner?.id===game.home.id?"tie-winner":""}">${label(game.home)}</span><span class="competition-score"><b>${game.homeGoals}–${game.awayGoals}</b>${game.aggregate?`<small>agg ${game.aggregate.home}–${game.aggregate.away}${game.penalties?" · pens":""}</small>`:game.penalties?"<small>pens</small>":""}</span><span class="match-result-side away ${game.winner?.id===game.away.id?"tie-winner":""}">${label(game.away)}</span></div>`;
+   }).join("");
    const justEliminated=!eliminated&&current.eliminated?.some(team=>team.id===mine.id);
    if(justEliminated)eliminated=true;
    app.innerHTML=`<h1>${esc(current.title)}</h1><p class="mut">Your team: ${label(mine)}${eliminated?" · eliminated":""}</p>${current.associationRestrictionsRelaxed?'<p class="mut">Some association restrictions were relaxed to complete the draw.</p>':""}${table}<div class="card matchday-results">${matches}</div>${justEliminated?'<p>Your team has been eliminated. Continue watching or leave the competition.</p><div class="row"><button id="competition-next">Continue watching</button><button class="ghost" id="competition-leave">Leave competition</button></div>':""}<p class="mut" id="party-save-status" role="status"></p>`;
