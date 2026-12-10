@@ -3,37 +3,36 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import vm from "node:vm";
 import { positionCodes, slotsFor } from "../formation-positions.js";
-import { PartyGameError, createPartyGameService } from "../party-game-service.js";
+import { PartyGameError, createPartyGameService, createSoloGameService } from "../party-game-service.js";
+import { simulateChampionsLeague } from "../champions-league.js";
+import { createPartySimulationRandom } from "../party-simulation-random.js";
+import { MAX_PARTY_GAME_SNAPSHOT_BYTES } from "../party-limits.js";
 
 function createMemoryPrisma() {
   const games = [];
+  const soloGames = [];
   let nextId = 0;
+  const table = (records, key) => ({
+    findUnique: async ({ where }) =>
+      records.find((game) => where.id ? game.id === where.id : game[key] === where[key]) || null,
+    findMany: async ({ take }) =>
+      [...records].sort((a, b) => b.completedAt - a.completedAt || b.id.localeCompare(a.id)).slice(0, take),
+    create: async ({ data }) => {
+      if (records.some((game) => game[key] === data[key])) {
+        const error = new Error("Unique constraint failed.");
+        error.code = "P2002";
+        throw error;
+      }
+      const game = { id: `game-${++nextId}`, completedAt: new Date(Date.UTC(2026, 11, nextId)), ...data };
+      records.push(game);
+      return { id: game.id };
+    },
+  });
   return {
     games,
-    partyGame: {
-      findUnique: async ({ where }) =>
-        games.find((game) =>
-          where.id ? game.id === where.id : game.roomCode === where.roomCode,
-        ) || null,
-      findMany: async ({ take }) =>
-        [...games]
-          .sort((a, b) => b.completedAt - a.completedAt || b.id.localeCompare(a.id))
-          .slice(0, take),
-      create: async ({ data }) => {
-        if (games.some((game) => game.roomCode === data.roomCode)) {
-          const error = new Error("Unique constraint failed.");
-          error.code = "P2002";
-          throw error;
-        }
-        const game = {
-          id: `game-${++nextId}`,
-          completedAt: new Date(Date.UTC(2026, 11, nextId)),
-          ...data,
-        };
-        games.push(game);
-        return { id: game.id };
-      },
-    },
+    soloGames,
+    partyGame: table(games, "roomCode"),
+    soloGame: table(soloGames, "draftId"),
   };
 }
 
@@ -108,7 +107,34 @@ test("party games persist table and manager XIs and are idempotent by room", asy
   const recent = await games.list();
   assert.equal(recent.length, 1);
   assert.deepEqual(recent[0].managerNames, ["Alice"]);
+  assert.equal(recent[0].managers[0].country, "Sweden");
   assert.equal((await games.get(recorded.id)).userTeams[0].country, "Sweden");
+});
+
+test("solo games persist independently, order by completion and are idempotent by draft", async () => {
+  const prisma = createMemoryPrisma();
+  const solo = createSoloGameService(prisma);
+  const party = createPartyGameService(prisma);
+  const input = { ...sampleGame(), draftId: "00000000-0000-4000-8000-000000000001" };
+  delete input.roomCode;
+  input.standings.reverse();
+  const saved = await solo.record(input);
+  assert.equal((await solo.record({ ...input, leagueName: "Changed" })).id, saved.id);
+  assert.equal((await solo.get(saved.id)).userTeams[0].picks.length, 11);
+  assert.equal((await solo.list())[0].managers[0].placement, 2);
+  assert.equal((await solo.list())[0].managers[0].rating, 81.2);
+  assert.equal((await party.list()).length, 0);
+  const next = structuredClone(input);
+  next.draftId = "00000000-0000-4000-8000-000000000002";
+  next.leagueName = "Champions League";
+  next.standings.find(team => team.isManager).stage = "Semi-finals";
+  await solo.record(next);
+  const recent = await solo.list();
+  assert.equal(recent[0].managers[0].stage, "Semi-finals");
+  assert.equal(recent[1].id, saved.id);
+  assert.equal((await solo.get(recent[0].id)).standings.find(team => team.isManager).stage, "Semi-finals");
+  await assert.rejects(solo.record({ ...input, draftId: "bad" }), { status: 400 });
+  await assert.rejects(solo.record({ ...input, userTeams: [input.userTeams[0], input.userTeams[0]] }), { status: 400 });
 });
 
 test("party games reject invalid rooms, standings, and incomplete XIs", async () => {
@@ -173,6 +199,167 @@ test("party games preserve pick rounds and draft clubs and validate complete his
   await assert.rejects(games.record(partialHistory), { status: 400, message: "Draft pick order is invalid." });
 });
 
+test("Champions League manager scores survive saving without duplicating head-to-head matches", async () => {
+  const source = await readFile(new URL("../index.html", import.meta.url), "utf8");
+  const code = source.slice(source.indexOf("function saveChampionsMatches("), source.indexOf("async function savePartyGame("));
+  const context = vm.createContext({});
+  vm.runInContext(code, context);
+  const alice = { id: "club-a", name: "Club A", managerName: "Alice", managerId: "a", country: "Sweden", human: true };
+  const bob = { id: "club-b", name: "Club B", managerName: "Bob", managerId: "b", country: "England", human: true };
+  const bot = { id: "bot", name: "Bot" };
+  const other = { id: "other", name: "Other Bot" };
+  const match = (home, away) => ({ home, away, homeGoals: 2, awayGoals: 1 });
+  const screens = [{ phase: "qualifier", title: "First qualifying round · first leg", matches: [match(alice, bot), match(bot, other)] },
+    ...Array.from({ length: 8 }, (_, index) => ({ phase: "league", title: `League phase · matchday ${index + 1} of 8`,
+      matches: index === 0 ? [match(alice, bob)] : [match(alice, bot), match(bob, other)] })),
+    { phase: "knockout", title: "Final", matches: [{ ...match(bob, alice), aggregate: { home: 3, away: 3 }, penalties: true, winner: bob }] }];
+  const game = sampleGame();
+  game.leagueName = "Champions League";
+  game.standings.push({ ...game.standings[0], name: "Bob", country: "England" });
+  game.userTeams.push({ ...structuredClone(game.userTeams[0]), name: "Bob", country: "England" });
+  context.game = game;
+  context.teams = [{ managerId: "a" }, { managerId: "b" }];
+  context.screens = screens;
+  vm.runInContext("saveChampionsMatches(game.userTeams,teams,screens)", context);
+  const all = game.userTeams.flatMap(team => team.matches);
+  assert.equal(all.filter(item => item.phase === "league").length, 15);
+  assert.equal(all.filter(item => item.home.name === "Alice" && item.away.name === "Bob").length, 1);
+  assert.ok(all.every(item => item.home.isManager || item.away.isManager));
+  const games = createPartyGameService(createMemoryPrisma());
+  const saved = await games.record(game);
+  const loaded = await games.get(saved.id);
+  assert.deepEqual(loaded.userTeams, saved.userTeams);
+  const final = loaded.userTeams.flatMap(team => team.matches).find(item => item.title === "Final");
+  assert.deepEqual(final.aggregate, { home: 3, away: 3 });
+  assert.equal(final.winner, "home");
+  assert.equal(final.penalties, true);
+
+  const partial = structuredClone(game);
+  delete partial.userTeams[1].matches;
+  await assert.rejects(games.record(partial), { status: 400 });
+  const duplicate = structuredClone(game);
+  duplicate.userTeams[0].matches.push(structuredClone(duplicate.userTeams[0].matches[0]));
+  await assert.rejects(games.record(duplicate), { status: 400 });
+  const invalidPhase = structuredClone(game);
+  invalidPhase.userTeams[0].matches[0].phase = "unknown";
+  await assert.rejects(games.record(invalidPhase), { status: 400 });
+});
+
+test("large eight-manager Champions League snapshots fit and preserve eight league matches", async () => {
+  const source = await readFile(new URL("../index.html", import.meta.url), "utf8");
+  const code = source.slice(source.indexOf("function saveChampionsMatches("), source.indexOf("async function savePartyGame("));
+  const clubs = Array.from({ length: 73 }, (_, index) => ({
+    id: String(index).padEnd(128, "x"), name: String(index).padEnd(100, "n"), association: `c${index % 20}`, str: 65,
+  }));
+  const competition = {
+    clubs, firstRound: Array.from({ length: 14 }, (_, index) => clubs.slice(index * 2, index * 2 + 2)),
+    secondRound: clubs.slice(28, 38), playOff: clubs.slice(38, 42), leaguePhase: clubs.slice(42),
+  };
+  const managers = Array.from({ length: 8 }, (_, index) => ({
+    name: String(index).padEnd(30, "M"), country: "Sweden", managerId: `m${index}`, str: 100, slots: [],
+  }));
+  const result = simulateChampionsLeague(competition, managers, createPartySimulationRandom({ simulationSeed: "max-0" }));
+  const picks = slotsFor("4-3-3").map((slot, index) => ({
+    slotIndex: index, position: slot.pos, ratingPenalty: 0, round: index + 1,
+    club: { id: "c".repeat(128), name: "c".repeat(100) },
+    player: { id: "p".repeat(128), name: "p".repeat(100), nationalityCode: "se", position: "ST", overallRating: 80 },
+  }));
+  const userTeams = managers.map(team => ({ name: team.name, country: team.country, rating: 100, picks: structuredClone(picks) }));
+  const context = vm.createContext({ userTeams, managers, screens: result.screens });
+  vm.runInContext(code + "\nsaveChampionsMatches(userTeams,managers,screens)", context);
+  const row = (name, isManager) => ({ name, isManager, country: isManager ? "Sweden" : "", played: 20,
+    wins: 10, draws: 5, losses: 5, goalsFor: 50, goalsAgainst: 20, points: 35, rating: 100 });
+  const competitionTable = result.leagueTable.map(item => ({
+    id: item.team.id, name: item.team.managerName || item.team.name, isManager: Boolean(item.team.human),
+    country: item.team.country || "", played: item.played, wins: item.wins, draws: item.draws,
+    losses: item.losses, goalsFor: item.gf, goalsAgainst: item.ga, points: item.points,
+  }));
+  const game = { roomCode: "ABC234", leagueName: "Champions League", season: "2026/2027", formation: "4-3-3",
+    standings: [...managers.map(team => row(team.name, true)), ...clubs.slice(8).map(team => row(team.name, false))],
+    userTeams, competitionTable };
+  const bytes = Buffer.byteLength(JSON.stringify(game));
+  assert.ok(bytes > 128 * 1024 && bytes < MAX_PARTY_GAME_SNAPSHOT_BYTES, `snapshot size: ${bytes}`);
+  const service = createPartyGameService(createMemoryPrisma());
+  const saved = await service.record(game);
+  assert.equal(saved.competitionTable.length, 36);
+  assert.ok(saved.competitionTable.every(item => item.played === 8));
+  const all = saved.userTeams.flatMap(team => team.matches).filter(match => match.phase === "league");
+  const qualified = result.assignments.filter(team => result.leagueTable.some(row => row.team.id === team.id));
+  assert.ok(qualified.length > 0);
+  for (const team of qualified) assert.equal(all.filter(match => match.home.id === team.id || match.away.id === team.id).length, 8);
+  await assert.rejects(service.record({ ...game, extra: "x".repeat(MAX_PARTY_GAME_SNAPSHOT_BYTES) }), { status: 413 });
+});
+
+test("recent Champions League tabs show manager matches by phase and selectable formations", async () => {
+  const source = await readFile(new URL("../index.html", import.meta.url), "utf8");
+  const code = source.slice(source.indexOf("function renderRecentGame("), source.indexOf("function showCreateRoom("));
+  const elements = new Map();
+  let html = "", buttons = [];
+  const content = {
+    set innerHTML(value) {
+      html = value;
+      elements.clear();
+      elements.set("recent-games-back", {});
+      buttons = [...value.matchAll(/data-recent-tab="([^"]+)" aria-pressed="(true|false)"/g)]
+        .map(match => ({ dataset: { recentTab: match[1] }, pressed: match[2] }));
+      if (value.includes('id="recent-manager"')) elements.set("recent-manager", { value: "0" });
+    },
+  };
+  const context = vm.createContext({
+    $: selector => selector === "#league-content" ? content : elements.get(selector.slice(1)),
+    document: { querySelectorAll: () => buttons },
+    esc: value => String(value).replace(/[&<>"]/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[char]),
+    flagForCountry: () => "", teamLabelHTML: team => team.name, recentGameTeam: manager => manager,
+    pitchHTML: team => `<pitch>${team.name}</pitch>`, recentGamePickFeed: () => "", leagues() {},
+  });
+  vm.runInContext(code, context);
+  const side = (name, isManager = true) => ({ id: name, name, isManager, country: "Sweden" });
+  const match = (phase, screen, home = side("Alice"), away = side("Bot", false)) => ({
+    phase, screen, order: 0, title: `${phase} ${screen}`, home, away,
+    homeGoals: 2, awayGoals: 1, aggregate: null, penalties: false, winner: null,
+  });
+  const game = {
+    leagueName: "Champions League", season: "2026", formation: "4-3-3", roomCode: "ABC234",
+    completedAt: "2026-01-01T00:00:00Z", userTeams: [
+      { name: "Alice", rating: 80, matches: [match("qualifier", 0), ...Array.from({ length: 8 }, (_, i) => match("league", i + 1)),
+        match("knockout", 9, side("Alice"), side("Bob"))] },
+      { name: "Bob", rating: 81, matches: [{ ...match("qualifier", 0, side("Bob"), side("Other", false)), order: 1 }] },
+    ],
+    competitionTable: Array.from({ length: 36 }, (_, index) => ({
+      id: `club-${index}`, name: `Team ${index}`, isManager: index === 0, country: index === 0 ? "Sweden" : "",
+      played: 8, wins: 3, draws: 2, losses: 3, goalsFor: 10, goalsAgainst: 9, points: 11,
+    })),
+  };
+  context.game = game;
+  vm.runInContext('renderRecentGame(game,"party")', context);
+  assert.deepEqual(buttons.map(button => button.dataset.recentTab), ["qualifier", "league", "knockout", "formation"]);
+  assert.equal((html.match(/<div class="pl match-result manager-match/g) || []).length, 2);
+  assert.doesNotMatch(html, /card competition-history-row/);
+  buttons.find(button => button.dataset.recentTab === "league").onclick();
+  assert.equal((html.match(/<div class="pl match-result manager-match/g) || []).length, 8);
+  assert.match(html, /League phase table/);
+  assert.match(html, /Team 35/);
+  assert.doesNotMatch(html, /knockout 9/);
+  buttons.find(button => button.dataset.recentTab === "knockout").onclick();
+  assert.equal((html.match(/<div class="pl match-result manager-match/g) || []).length, 1);
+  assert.match(html, /Alice/);
+  assert.match(html, /Bob/);
+  buttons.find(button => button.dataset.recentTab === "formation").onclick();
+  assert.match(html, /<pitch>Alice<\/pitch>/);
+  elements.get("recent-manager").value = "1";
+  elements.get("recent-manager").onchange();
+  assert.match(html, /<pitch>Bob<\/pitch>/);
+
+  context.game = { ...game, userTeams: [{ name: "Alice", rating: 80 }], competitionTable: null };
+  vm.runInContext('renderRecentGame(game,"solo")', context);
+  assert.match(html, /Match scores were not saved for this game/);
+  buttons.find(button => button.dataset.recentTab === "league").onclick();
+  assert.match(html, /Match scores were not saved for this game/);
+  context.game = { ...game, userTeams: [{ name: "Alice", rating: 80, matches: [] }], competitionTable: null };
+  vm.runInContext('renderRecentGame(game,"solo")', context);
+  assert.match(html, /No manager matches in this stage/);
+});
+
 test("recent game pick cards use saved order and clubs, with a clear legacy fallback", async () => {
   const source = await readFile(new URL("../index.html", import.meta.url), "utf8");
   const section = (start, end) => source.slice(source.indexOf(start), source.indexOf(end));
@@ -201,16 +388,89 @@ test("recent game pick cards use saved order and clubs, with a clear legacy fall
   context.manager = teams[0];
   const html = vm.runInContext("recentGamePickFeed(manager)", context);
   assert.ok(html.indexOf("Player 10") < html.indexOf("Player 0"));
-  assert.match(html, /Round 1 · Alice picked/);
+  assert.doesNotMatch(html, /Round \d|Alice picked/);
+  context.livePick = { name: "Player", position: "ST", overallRating: 80 };
+  assert.match(vm.runInContext('pickChatCard(livePick,"Alice")', context), /Alice picked/);
   assert.match(html, /\/club-emblems\/1\.png/);
   assert.match(html, /Club &lt;One&gt;/);
   assert.match(html, /70 <small class="pick-chat-penalty">-10<\/small>/);
 
   context.clubs = [];
   assert.throws(() => vm.runInContext("partyGameTeams(teams,clubs)", context), /club details are unavailable/);
+  assert.throws(() => vm.runInContext("partyGameTeams(teams,clubs,true)", context), /club details are unavailable/);
+  delete slots[0].p.round;
+  const resumedLegacy = vm.runInContext("partyGameTeams(teams,clubs,true)", context);
+  assert.equal(resumedLegacy[0].picks.length, 11);
+  assert.ok(resumedLegacy[0].picks.every(pick => !("round" in pick) && !("club" in pick)));
   context.manager = sampleGame().userTeams[0];
   const legacy = vm.runInContext("recentGamePickFeed(manager)", context);
   assert.match(legacy, /Pick order and clubs were not saved/);
   assert.ok(legacy.indexOf("Player 0") < legacy.indexOf("Player 10"));
   assert.doesNotMatch(legacy, /Round \d/);
+});
+
+test("recent game mode switching displays at most five and ignores stale requests", async () => {
+  const source = await readFile(new URL("../index.html", import.meta.url), "utf8");
+  const code = source.slice(source.indexOf("async function refreshRecentGames()"), source.indexOf("async function showRecentGame("));
+  const target = { isConnected: true, innerHTML: "", querySelectorAll: () => [] };
+  const error = { textContent: "" };
+  const buttons = Object.fromEntries(["solo", "party"].map(mode => [mode, {
+    className: "", setAttribute(name, value) { this[name] = value; }
+  }]));
+  let resolveSolo;
+  const makeGames = mode => Array.from({ length: 7 }, (_, index) => ({
+    id: `${mode}-${index}`, leagueName: index ? "League" : "Champions League",
+    season: "2026", formation: "4-3-3", completedAt: "2026-01-01T00:00:00Z",
+    managers: [{ name: `${mode} ${index}`, rating: 80, stage: "Final", placement: 2 }]
+  }));
+  const context = vm.createContext({
+    recentGameMode: "solo",
+    $: selector => selector === "#recent-game-list" ? target : selector === "#recent-game-error" ? error : buttons[selector.slice(8)],
+    apiGet: path => path.includes("solo") ? new Promise(resolve => { resolveSolo = resolve; }) : Promise.resolve(makeGames("party")),
+    esc: value => String(value),
+  });
+  vm.runInContext(code, context);
+  const slow = vm.runInContext("refreshRecentGames()", context);
+  context.recentGameMode = "party";
+  await vm.runInContext("refreshRecentGames()", context);
+  resolveSolo(makeGames("solo"));
+  await slow;
+  assert.equal((target.innerHTML.match(/recent-game-card/g) || []).length, 5);
+  assert.match(target.innerHTML, /party 0 · Rating 80\.0 · Stage: Final/);
+  assert.match(target.innerHTML, /Placement: #2/);
+  assert.doesNotMatch(target.innerHTML, /solo 0|party 5/);
+  assert.equal(buttons.party["aria-pressed"], "true");
+});
+
+test("solo recent game cards show flags without formation or rating and open on click or keyboard", async () => {
+  const source = await readFile(new URL("../index.html", import.meta.url), "utf8");
+  const code = source.slice(source.indexOf("async function refreshRecentGames()"), source.indexOf("async function showRecentGame("));
+  const card = { dataset: { recentGame: "game-1" }, onclick: null, onkeydown: null };
+  const target = { isConnected: true, innerHTML: "", recentRequest: 0, querySelectorAll: () => [card] };
+  const statuses = { "#recent-game-error": { textContent: "" },
+    "#recent-solo": { setAttribute() {} }, "#recent-party": { setAttribute() {} } };
+  const opened = [];
+  const context = vm.createContext({
+    recentGameMode: "solo",
+    $: selector => selector === "#recent-game-list" ? target : statuses[selector],
+    apiGet: async () => [{
+      id: "game-1", leagueName: "Premier League", season: "2026/2027", formation: "4-3-3",
+      completedAt: "2026-12-10T00:00:00Z",
+      managers: [{ name: "Manager", country: "Sweden", placement: 2 }],
+    }],
+    flagForLeague: league => `league-flag-${league.name}`,
+    flagForCountry: country => `country-flag-${country}`,
+    esc: value => String(value),
+    showRecentGame: (...args) => opened.push(args),
+  });
+  vm.runInContext(code, context);
+  await vm.runInContext("refreshRecentGames()", context);
+  assert.match(target.innerHTML, /league-flag-Premier League/);
+  assert.match(target.innerHTML, /country-flag-Sweden Manager · Placement: #2/);
+  assert.doesNotMatch(target.innerHTML, /View game|4-3-3|Rating/);
+  assert.match(target.innerHTML, /tabindex="0" role="button"/);
+  card.onclick();
+  assert.deepEqual(opened, [["game-1", "solo"]]);
+  card.onkeydown({ key: " ", preventDefault() {} });
+  assert.equal(opened.length, 2);
 });

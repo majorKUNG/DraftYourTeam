@@ -12,6 +12,22 @@ npm run dev
 The app is served at `http://localhost:5174/`; the local Prisma API runs on
 port 5175 and is proxied through Vite.
 
+### Restarting the development server
+
+If you started the app with `npm run dev`, press **Ctrl+C** in that terminal
+and run `npm run dev` again to restart both the API and Vite. To restart only
+the API, stop it with **Ctrl+C** in the terminal where it is running, then run
+this from the project directory:
+
+```sh
+npm run dev:api
+```
+
+The API uses port 5175, so stop the existing API process before starting
+another one; otherwise the new process cannot bind to that port.
+
+Killswitch: Use command 
+
 Visit `http://localhost:5174/formations` to preview every formation. The page
 uses the live formation definitions and refreshes through Vite when
 `formation-positions.js` is saved.
@@ -243,8 +259,28 @@ domestic drafts. Scorers are generated for playback without changing the
 shared simulation results. Second-leg rows show both the match and aggregate
 score and highlight the tie winner; qualifying and knockout results involving
 any manager are also highlighted. A tied aggregate is decided on penalties.
-Recent party-game rankings order teams by elimination stage, not league-phase
-points; their match totals cover the whole competition.
+At the end, switch between the final competition ranking, all match scores by
+round and each manager's formation. The final competition ranking orders teams
+by elimination stage, not league-phase points; its match totals cover the whole
+competition.
+
+Completed solo and party games, including guest games, are saved publicly and
+can be opened from Recent Games above the competition selector. Switch between
+Solo and Party to see the latest five in each mode. Party cards show team
+ratings; cards show league placements or Champions League stages as applicable.
+Solo cards are clickable and show league and manager flags without repeating
+the formation or team rating. Recent Champions League games
+have Qualifier, League, Knockout and Formation XI tabs. Match tabs show only
+manager matches; party games include every manager, without duplicating
+matches between managers. The League tab shows the saved 36-team league-phase
+table and each qualified manager's eight league-phase games. Older games do not
+contain match scores or the league-phase table and show an unavailable message.
+Older party games may not have a saved stage or draft-pick
+history. New solo drafts preserve pick order and
+clubs across saved-progress resumes; older resumed drafts without this history
+show players by formation position instead. Saving a Champions League result
+after elimination records the already-simulated outcome of the competition.
+Run the database migrations and regenerate the Prisma client after updating.
 
 Users can register or sign in with a username and password. Account passwords
 are stored as salted scrypt hashes, and sign-in sessions use HttpOnly cookies.

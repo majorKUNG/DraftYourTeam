@@ -130,8 +130,23 @@ model PartyGame {
   formation   String
   standings   String
   userTeams   String
+  competitionTable String?
   completedAt DateTime @default(now())
   historicalParticipants HistoricalPartyParticipant[]
+
+  @@index([completedAt])
+}
+
+model SoloGame {
+  id          String   @id @default(cuid())
+  draftId     String   @unique
+  leagueName  String
+  season      String
+  formation   String
+  standings   String
+  userTeams   String
+  competitionTable String?
+  completedAt DateTime @default(now())
 
   @@index([completedAt])
 }

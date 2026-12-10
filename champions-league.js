@@ -150,11 +150,11 @@ export function simulateChampionsLeague(competition, managers, random = Math.ran
     slots: manager.slots, str: manager.str,
   }));
   const screens = [], allMatches = [], eliminated = [];
-  function ties(title, pairs, final = false) {
+  function ties(title, pairs, phase, final = false) {
     const firstLeg = pairs.map(([home, away]) => simulateMatch(home, away, random));
     const secondLeg = final ? [] : pairs.map(([home, away]) => simulateMatch(away, home, random));
     allMatches.push(...firstLeg, ...secondLeg);
-    screens.push({ title: `${title}${final ? "" : " · first leg"}`, matches: firstLeg });
+    screens.push({ phase, title: `${title}${final ? "" : " · first leg"}`, matches: firstLeg });
     const winners = pairs.map(([home, away], i) => {
       const a = firstLeg[i].homeGoals + (final ? 0 : secondLeg[i].awayGoals);
       const b = firstLeg[i].awayGoals + (final ? 0 : secondLeg[i].homeGoals);
@@ -166,14 +166,14 @@ export function simulateChampionsLeague(competition, managers, random = Math.ran
       if (a === b) last.penalties = true;
       return winner;
     });
-    if (!final) screens.push({ title: `${title} · second leg`, matches: secondLeg });
+    if (!final) screens.push({ phase, title: `${title} · second leg`, matches: secondLeg });
     screens.at(-1).eliminated = eliminated.slice(-pairs.length);
     return winners;
   }
-  let winners = ties("First qualifying round", first);
-  winners = ties("Second qualifying round", pairsFor([...winners, ...resolve(competition.secondRound)], random));
-  winners = ties("Third qualifying round", pairsFor(winners, random));
-  winners = ties("Qualifying play-offs", pairsFor([...winners, ...resolve(competition.playOff)], random));
+  let winners = ties("First qualifying round", first, "qualifier");
+  winners = ties("Second qualifying round", pairsFor([...winners, ...resolve(competition.secondRound)], random), "qualifier");
+  winners = ties("Third qualifying round", pairsFor(winners, random), "qualifier");
+  winners = ties("Qualifying play-offs", pairsFor([...winners, ...resolve(competition.playOff)], random), "qualifier");
   const leagueTeams = [...resolve(competition.leaguePhase), ...winners];
   const draw = drawLeaguePhase(leagueTeams, random);
   const table = new Map(leagueTeams.map(team => [team.id, { team, played: 0, wins: 0, draws: 0, losses: 0, gf: 0, ga: 0, points: 0, awayGoals: 0, awayWins: 0, opponents: [] }]));
@@ -181,7 +181,7 @@ export function simulateChampionsLeague(competition, managers, random = Math.ran
     const matches = day.map(([home, away]) => simulateMatch(home, away, random));
     allMatches.push(...matches);
     matches.forEach(game => updateTable(table, game));
-    screens.push({ title: `League phase · matchday ${index + 1} of 8`, matches,
+    screens.push({ phase: "league", title: `League phase · matchday ${index + 1} of 8`, matches,
       table: sortTable(table.values()).map(row => ({ ...row, opponents: [...row.opponents] })), associationRestrictionsRelaxed: draw.associationRestrictionsRelaxed });
   }
   const ranked = sortTable(table.values()).map(row => row.team);
@@ -189,11 +189,11 @@ export function simulateChampionsLeague(competition, managers, random = Math.ran
   eliminated.push(...leagueEliminated);
   screens.at(-1).eliminated = leagueEliminated;
   const playoffPairs = Array.from({ length: 8 }, (_, i) => [ranked[23 - i], ranked[8 + i]]);
-  const playoffWinners = ties("Knockout play-offs", playoffPairs);
+  const playoffWinners = ties("Knockout play-offs", playoffPairs, "knockout");
   const roundOf16Order = [6, 7, 4, 5, 2, 3, 0, 1];
-  winners = ties("Round of 16", roundOf16Order.map((index, i) => [playoffWinners[index], ranked[i]]));
-  winners = ties("Quarter-finals", pairsFor(winners, random));
-  winners = ties("Semi-finals", pairsFor(winners, random));
-  const champion = ties("Final", [winners], true)[0];
+  winners = ties("Round of 16", roundOf16Order.map((index, i) => [playoffWinners[index], ranked[i]]), "knockout");
+  winners = ties("Quarter-finals", pairsFor(winners, random), "knockout");
+  winners = ties("Semi-finals", pairsFor(winners, random), "knockout");
+  const champion = ties("Final", [winners], "knockout", true)[0];
   return { screens, champion, assignments: assignments.slice(0, managers.length), allMatches, leagueTable: sortTable(table.values()), eliminated };
 }

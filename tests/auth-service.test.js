@@ -403,6 +403,22 @@ test("saved drafts preserve and validate offered club history", async () => {
   assert.deepEqual(await auth.getDraftProgress(user.id), legacy);
 });
 
+test("saved drafts preserve pick rounds and reject invalid or duplicate rounds", async () => {
+  const auth = createAuthService(createMemoryPrisma());
+  const { user } = await auth.register("Manager_1", "secure-password");
+  const saved = sampleDraft();
+  saved.teams[0].picks[0].round = 1;
+  await auth.saveDraftProgress(user.id, saved);
+  assert.deepEqual(await auth.getDraftProgress(user.id), saved);
+  const invalid = structuredClone(saved);
+  invalid.teams[0].picks[0].round = 2;
+  await assert.rejects(auth.saveDraftProgress(user.id, invalid), { status: 400 });
+  invalid.round = 3;
+  invalid.teams[0].picks.push({ ...structuredClone(invalid.teams[0].picks[0]), slotIndex: 1,
+    player: { ...invalid.teams[0].picks[0].player, id: "player-2" } });
+  await assert.rejects(auth.saveDraftProgress(user.id, invalid), { status: 400 });
+});
+
 test("saved Champions League drafts preserve their difficulty and accept legacy snapshots", async () => {
   const auth = createAuthService(createMemoryPrisma());
   const { user } = await auth.register("Manager_1", "secure-password");

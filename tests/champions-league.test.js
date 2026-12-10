@@ -99,6 +99,11 @@ test("qualifiers, league phase and seeded knockout rounds produce one champion c
   assert.equal(a.eliminated.length, 72);
   assert.equal(new Set([a.champion.id, ...a.eliminated.map(team => team.id)]).size, 73);
   assert.equal(a.allMatches.length, 263);
+  assert.deepEqual(a.screens.flatMap(screen => screen.matches), a.allMatches);
+  assert.equal(a.screens.filter(screen => screen.phase === "qualifier").length, 8);
+  assert.equal(a.screens.filter(screen => screen.phase === "league").length, 8);
+  assert.ok(a.screens.filter(screen => screen.phase === "knockout").every(screen => !screen.table));
+  assert.equal(a.screens.at(-1).phase, "knockout");
   for (let i = 0; i < a.screens.length; i++) {
     const second = a.screens[i];
     if (!second.title.endsWith("second leg")) continue;
@@ -216,6 +221,41 @@ test("a completed party competition saves rated manager XIs and can continue aft
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(saved.length, 1);
   assert.equal(saved[0].teams[0].str, 80);
+});
+
+test("leaving after solo elimination saves the qualifying stage once", async () => {
+  const source = await readFile(new URL("../index.html", import.meta.url), "utf8");
+  const code = source.slice(source.indexOf("async function championsLeague()"), source.indexOf("/* ---- Final ---- */"));
+  const elements = new Map(), timers = [], saved = [];
+  let left = false;
+  const app = {
+    set innerHTML(value) {
+      if (this.firstElementChild) this.firstElementChild.isConnected = false;
+      this.firstElementChild = { isConnected: true };
+      elements.clear();
+      for (const match of value.matchAll(/id="([^"]+)"/g)) elements.set(match[1], {});
+    },
+  };
+  const mine = { id: "mine", name: "Club", managerName: "Manager", managerId: "solo", human: true, str: 80 };
+  const winner = { id: "winner", name: "Winner", str: 75 };
+  const context = vm.createContext({
+    S: { league: { clubs: [] }, teams: [{ name: "Manager", country: "Sweden", slots: [] }], form: "4-3-3", draftId: "draft" },
+    app, $: selector => elements.get(selector.slice(1)), Math,
+    unlockAchievement: async () => {}, playersForClub: async () => [], slotsFor: () => [], rating: () => 80,
+    simulateChampionsLeague: () => ({ champion: winner, assignments: [mine], eliminated: [mine],
+      allMatches: [], leagueTable: [], screens: [{ title: "First qualifying round · second leg", matches: [], eliminated: [mine] }] }),
+    esc: value => String(value), flagForCountry: () => "", teamLabelHTML: team => team.name,
+    recordSeasonResult: async () => {}, savePartyGame: async (...args) => { saved.push(args); return true; },
+    leagues: () => { left = true; }, setTimeout: callback => timers.push(callback),
+  });
+  vm.runInContext(code, context);
+  await vm.runInContext("championsLeague()", context);
+  timers.shift()();
+  await new Promise(resolve => setImmediate(resolve));
+  await elements.get("competition-leave").onclick();
+  assert.equal(left, true);
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0][0].find(row => row.name === "Manager").stage, "First qualifying round");
 });
 
 test("manager matches show a popup and one highlighted aggregate winner", async () => {
@@ -361,7 +401,7 @@ test("competition screens advance automatically through the final", async () => 
     simulateChampionsLeague: () => ({ champion: manager, assignments: [manager], eliminated: [], allMatches: [], leagueTable: [],
       screens: [{ title: "First leg", matches: [] }, { title: "Second leg", matches: [] }] }),
     teamLabelHTML: team => team.name, flagForCountry: country => country, esc: value => String(value),
-    pitchHTML: () => "", leagues: () => {}, recordSeasonResult: async (...args) => saved.push(args),
+    pitchHTML: () => "", leagues: () => {}, recordSeasonResult: async (...args) => saved.push(args), savePartyGame: async () => true,
     setTimeout: (callback, delay) => { assert.equal(delay, 1400); timers.push(callback); },
   });
   vm.runInContext(code, context);
@@ -375,6 +415,109 @@ test("competition screens advance automatically through the final", async () => 
   assert.equal(timers.length, 0);
   assert.equal(saved.length, 1);
   assert.deepEqual(achievements, ["first_draft", "champions_win_after_first"]);
+});
+
+test("the final screen switches between competition ranking, every score and manager formations", async () => {
+  const source = await readFile(new URL("../index.html", import.meta.url), "utf8");
+  const code = source.slice(source.indexOf("async function championsLeague()"), source.indexOf("/* ---- Final ---- */"));
+  for (const isParty of [false, true]) {
+    const elements = new Map(), timers = [], saved = [], recorded = [];
+    const app = {
+      set innerHTML(value) {
+        if (this.firstElementChild) this.firstElementChild.isConnected = false;
+        this.firstElementChild = { isConnected: true };
+        this.html = value;
+        elements.clear();
+        for (const match of value.matchAll(/id="([^"]+)"/g)) {
+          elements.set(match[1], { attrs: {}, setAttribute(name, val) { this.attrs[name] = val; } });
+        }
+      },
+    };
+    const mine = { id: "mine", name: "Mine club", managerName: "Manager", managerId: isParty ? "member" : "solo",
+      human: true, str: 80, slots: [{ p: { name: "My player", pos: "ST" } }] };
+    const winner = { id: "winner", name: "Winner club", str: 83, slots: [{ p: { name: "Winner", pos: "ST" } }] };
+    if (isParty) Object.assign(winner, { managerName: "Friend", managerId: "friend", human: true });
+    const bot1 = { id: "bot1", name: "Bot One", str: 75, slots: [{ p: { name: "Bot", pos: "ST" } }] };
+    const bot2 = { id: "bot2", name: "Bot Two", str: 70, slots: [{ p: { name: "Bot", pos: "ST" } }] };
+    const first = { home: mine, away: bot1, homeGoals: 1, awayGoals: 0 };
+    const second = { home: bot1, away: mine, homeGoals: 3, awayGoals: 0,
+      aggregate: { home: 3, away: 1 }, winner: bot1 };
+    const league = { home: bot1, away: bot2, homeGoals: 2, awayGoals: 0 };
+    const final = { home: winner, away: bot1, homeGoals: 1, awayGoals: 1, winner, penalties: true };
+    const screens = [
+      { title: "First qualifying round · first leg", matches: [first] },
+      { title: "First qualifying round · second leg", matches: [second], eliminated: [mine] },
+      { title: "League phase · matchday 1 of 8", matches: [league], table: [], eliminated: [bot2] },
+      { title: "Final", matches: [final], eliminated: [bot1] },
+    ];
+    const assignments = isParty ? [mine, winner] : [mine];
+    const S = { league: { clubs: [] }, teams: assignments.map(team => ({
+      name: team.managerName, managerId: team.managerId, you: team.id === mine.id, slots: team.slots,
+    })), form: "4-3-3", draftId: "draft" };
+    if (isParty) { S.partyCode = "ROOM"; S.partyRoom = { memberId: "member", simulationSeed: "seed" }; }
+    const context = vm.createContext({
+      S, app, $: selector => elements.get(selector.slice(1)), Math,
+      unlockAchievement: async () => {}, playersForClub: async () => [], slotsFor: () => [], place: () => {},
+      rating: () => 80, createPartySimulationRandom: () => () => 0.5, goalWeights: { ST: 6 },
+      matchAchievements: () => ({ winStreak: 0, achievements: [] }), showMatchPopup: async () => {},
+      simulateChampionsLeague: () => ({ champion: winner, assignments, eliminated: [mine, bot2, bot1],
+        allMatches: [first, second, league, final], leagueTable: [{ team: bot1 }, { team: bot2 }], screens }),
+      teamLabelHTML: team => team.name, flagForCountry: () => "", esc: value => String(value),
+      pitchHTML: team => `<pitch>${team.managerName}</pitch>`, championsLeagueWinAchievement,
+      recordSeasonResult: async (...args) => recorded.push(args), highestPartyPlacement: () => false,
+      savePartyGame: async standings => {
+        saved.push(standings);
+        elements.get("party-save-status").textContent = "Saved to Recent Games.";
+        return true;
+      },
+      setTimeout: callback => timers.push(callback),
+    });
+    vm.runInContext(code, context);
+    await vm.runInContext("championsLeague()", context);
+    for (let i = 0; i < screens.length; i++) {
+      timers.shift()();
+      await new Promise(resolve => setImmediate(resolve));
+      if (i === 1) {
+        assert.ok(elements.get("competition-next"));
+        elements.get("competition-next").onclick();
+        await new Promise(resolve => setImmediate(resolve));
+        i++;
+      }
+    }
+    timers.shift()();
+    await new Promise(resolve => setImmediate(resolve));
+
+    assert.match(app.html, /Final competition ranking/);
+    const winnerName = isParty ? "Friend" : "Winner club";
+    assert.ok(app.html.indexOf(winnerName, app.html.indexOf("Final competition ranking")) <
+      app.html.indexOf("Manager", app.html.indexOf("Final competition ranking")));
+    assert.equal(recorded.length, 1);
+    assert.equal(saved.length, 1);
+    assert.deepEqual(Array.from(saved[0], row => row.name), [winnerName, "Bot One", "Bot Two", "Manager"]);
+    assert.equal(saved[0].find(row => row.name === "Manager").stage, "First qualifying round");
+    if (isParty) assert.equal(saved[0].find(row => row.name === "Friend").stage, "Winner");
+
+    elements.get("competition-tab-scores").onclick();
+    const scores = elements.get("competition-view").innerHTML;
+    assert.equal((scores.match(/class="competition-history-row"/g) || []).length, 4);
+    for (const screen of screens) assert.ok(scores.includes(screen.title));
+    assert.match(scores, /agg 3–1/);
+    assert.match(scores, /<small>pens<\/small>/);
+    assert.equal(elements.get("competition-tab-scores").attrs["aria-pressed"], "true");
+    assert.equal(elements.get("competition-tab-table").attrs["aria-pressed"], "false");
+
+    elements.get("competition-tab-team-0").onclick();
+    assert.match(elements.get("competition-view").innerHTML, /<pitch>Manager<\/pitch>/);
+    if (isParty) {
+      elements.get("competition-tab-team-1").onclick();
+      assert.match(elements.get("competition-view").innerHTML, /<pitch>Friend<\/pitch>/);
+      assert.equal(elements.get("party-save-status").textContent, "Saved to Recent Games.");
+    } else assert.equal(elements.has("competition-tab-team-1"), false);
+    elements.get("competition-tab-table").onclick();
+    assert.match(elements.get("competition-view").innerHTML, /Final competition ranking/);
+    assert.equal(recorded.length, 1);
+    assert.equal(saved.length, 1);
+  }
 });
 
 test("party wins unlock only the selected pool and elimination does not unlock it", async () => {

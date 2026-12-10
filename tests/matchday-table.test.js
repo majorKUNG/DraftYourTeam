@@ -269,20 +269,24 @@ test("a bye updates the other matches without a popup and respects reduced motio
 test("completed solo and party seasons record the manager's results once", async () => {
   const finishCode = source.slice(source.indexOf("async function finish(tbl)"), source.indexOf("function partyGameTeams("));
   for (const isParty of [false, true]) {
-    const calls = [];
+    const calls = [], saved = [];
     const draftId = "00000000-0000-4000-8000-000000000001";
-    const manager = { name: "Manager", you: true, human: true, P: 10, W: 6, L: 2, GF: 20, GA: 10, Pt: 20, str: 80 };
-    const other = { name: "Other", P: 10, W: 4, L: 4, GF: 10, GA: 15, Pt: 14, str: 75 };
+    const manager = { name: "Manager", you: true, human: true, P: 10, W: 6, D: 2, L: 2, GF: 20, GA: 10, Pt: 20, str: 80 };
+    const other = { name: "Other", P: 10, W: 4, D: 2, L: 4, GF: 10, GA: 15, Pt: 14, str: 75 };
     const S = { all: [manager, other], league: { id: "league" }, form: "4-3-3", draftId };
     if (isParty) { S.partyCode = "ABC234"; S.partyRoom = { formationSpinId: draftId }; }
     const context = vm.createContext({
       S, app: { innerHTML: "" }, seasonAchievements: () => [], highestPartyPlacement, unlockAchievement: async () => {},
-      recordSeasonResult: async (...args) => calls.push(args), savePartyGame: async () => {},
+      recordSeasonResult: async (...args) => calls.push(args), savePartyGame: async (...args) => { saved.push(args); return true; },
       esc: value => String(value), pitchHTML: () => "", $: () => ({}),
       document: { querySelectorAll: () => [] }
     });
     vm.runInContext(finishCode, context);
     await vm.runInContext('finish(() => "table")', context);
     assert.deepEqual(calls, [[isParty ? "party" : "solo", draftId, 6, true, isParty ? false : undefined]]);
+    assert.equal(saved.length, 1);
+    assert.equal(saved[0][0][0].name, "Manager");
+    assert.equal(saved[0][0][0].rating, 80);
+    assert.equal(saved[0][1][0], manager);
   }
 });

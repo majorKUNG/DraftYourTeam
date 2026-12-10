@@ -31,7 +31,7 @@ import {
 import { createPartySimulationRandom } from "./party-simulation-random.js";
 import { simulateMatch } from "./score-simulation.js";
 import { eligibleDraftClubs } from "./draft-clubs.js";
-import { CHAMPIONS_LEAGUE_ID, championsLeagueDraftClubs } from "./champions-league-data.js";
+import { CHAMPIONS_LEAGUE_ID, CHAMPIONS_LEAGUE_SEASON, championsLeagueDraftClubs } from "./champions-league-data.js";
 import { simulateChampionsLeague } from "./champions-league.js";
 import { ACHIEVEMENTS, championsLeagueWinAchievement, highestPartyPlacement, isAchievementCode, leagueAchievements, leagueIdFromAchievement, matchAchievements, recordGuestCompletedDraft, seasonAchievements, summarizeDraftStats } from "./achievement-rules.js";
 import clubEmblemMap from "./club-emblem-map.json";
@@ -621,6 +621,7 @@ function home(message=""){
  if(account)loadSavedDraftOffer();
 }
 /* ---- Screen 2: leagues + solo/party filter ---- */
+let recentGameMode="solo";
 async function leagues(){
  if(partyPollTimer)clearInterval(partyPollTimer);
  const mode=S.mode||"solo";
@@ -628,11 +629,13 @@ async function leagues(){
  topBarVisible=true;
  renderTopBar();
  loadProfileStats();
- app.innerHTML=`<div class="league-hero"><span class="eyebrow">YOUR NEXT MATCH STARTS HERE</span><h1>Build your dream team.</h1><p class="mut">Choose your mode, pick a league and make every selection count.</p></div><div class="mode-heading"><h3>Select mode</h3><span class="mut">Play your way</span></div>
+ app.innerHTML=`<div class="league-hero"><span class="eyebrow">YOUR NEXT MATCH STARTS HERE</span><h1>Build your dream team.</h1><p class="mut">Choose your mode, pick a league and make every selection count.</p></div><div class="mode-heading"><h3>Select mode</h3></div>
  <div class="row mode-controls">
  <button id="m1" class="${S.mode=="solo"?"on":"ghost"}">Solo</button><button id="m2" class="${S.mode=="party"?"on":"ghost"}">Party</button>
- <button class="ghost" id="chg">Change name</button></div><div id="league-content"><p class="mut">Loading leagues…</p></div>`;
+ <button class="ghost" id="chg">Change name</button></div><section id="recent-games"><div class="section-heading"><div><span class="eyebrow">MATCH HISTORY</span><h2>Recent games</h2></div><span class="mut">Latest five completed games</span></div><div class="tabs" aria-label="Recent game mode"><button id="recent-solo" type="button">Solo</button><button id="recent-party" type="button">Party</button></div><div id="recent-game-list" class="room-list"><p class="mut">Loading recent games…</p></div><p class="mut" id="recent-game-error" role="status"></p></section><div id="league-content"><p class="mut">Loading leagues…</p></div>`;
  $("#m1").onclick=()=>{S.mode="solo";leagues()};$("#m2").onclick=()=>{S.mode="party";leagues()};$("#chg").onclick=home;
+ for(const choice of ["solo","party"])$(`#recent-${choice}`).onclick=()=>{recentGameMode=choice;void refreshRecentGames()};
+ void refreshRecentGames();
  try{
   DB.leagues=await apiGet(S.mode==="party"?"/api/rooms/leagues":"/api/leagues");
  }catch(error){
@@ -648,14 +651,7 @@ async function leagues(){
   partyPollTimer=setInterval(()=>refreshPartyRooms(),3000);
   return;
  }
- $("#league-content").innerHTML=`<div class="section-heading"><div><span class="eyebrow">THE COMPETITION</span><h2>Select league</h2></div><span class="mut">Find your next challenge</span></div><button class="card pick league-card" id="champions-league" type="button"><span class="league-flag">🌍</span><span class="league-card-copy"><b>Champions League</b><span class="mut">2026/2027 · Qualifiers to final</span></span><span class="league-card-arrow" aria-hidden="true">→</span></button><div class="league-controls"><input id="league-search" type="search" placeholder="Search leagues" aria-label="Search leagues"><select id="league-season" aria-label="Filter leagues by year or season"><option value="all">All years</option></select></div><div id="L"></div><p class="mut" id="league-error" role="status"></p>`;
- $("#champions-league").onclick=async()=>{
-  const button=$("#champions-league");button.disabled=true;
-  $("#league-error").textContent="Loading Champions League clubs…";
-  try{S.league=await apiGet(`/api/competitions/${CHAMPIONS_LEAGUE_ID}`);rules(1)}
-  catch(error){$("#league-error").textContent=`Could not load Champions League clubs: ${error.message}`;button.disabled=false}
- };
- if(!DB.leagues.length){$("#L").innerHTML="<p class=\"mut\">No leagues have enough clubs for a tournament.</p>";return}
+ $("#league-content").innerHTML=`<div class="section-heading"><div><span class="eyebrow">THE COMPETITION</span><h2>Select league</h2></div><span class="mut">Find your next challenge</span></div><div class="league-controls"><input id="league-search" type="search" placeholder="Search leagues" aria-label="Search leagues"><select id="league-season" aria-label="Filter leagues by year or season"><option value="all">All years</option></select></div><div id="L"></div><p class="mut" id="league-error" role="status"></p>`;
  const topLeagueGroups=[
   {label:"Premier League",names:["premier league"]},
   {label:"Serie A",names:["serie a","serie a enilive"]},
@@ -667,7 +663,7 @@ async function leagues(){
  const seasonLabel=league=>String(league.season||"Season unavailable");
  const seasonYear=season=>{const match=String(season||"").match(/\d{4}/);return match?Number(match[0]):0};
  const compareSeasons=(a,b)=>seasonYear(b)-seasonYear(a)||String(b||"").localeCompare(String(a||""));
- const seasons=[...new Set(DB.leagues.map(league=>league.season).filter(Boolean))].sort(compareSeasons);
+ const seasons=[...new Set([...DB.leagues.map(league=>league.season).filter(Boolean),CHAMPIONS_LEAGUE_SEASON])].sort(compareSeasons);
  $("#league-season").innerHTML=`<option value="all">All years</option>${seasons.map(season=>`<option value="${esc(season)}">${esc(season)}</option>`).join("")}`;
  $("#league-season").value=seasons[0]||"all";
  const renderLeagues=()=>{
@@ -676,7 +672,10 @@ async function leagues(){
   const availableLeagues=DB.leagues.filter(league=>selectedSeason==="all"||league.season===selectedSeason);
   const matchesSearch=(league,label=league.name)=>!query||league.name.toLowerCase().includes(query)||label.toLowerCase().includes(query)||seasonLabel(league).toLowerCase().includes(query);
   const leagueCard=(league,label)=>`<div class="card pick league-card" data-id="${esc(league.id)}"><span class="league-flag">${flagForLeague(league)}</span><div class="league-card-copy"><h3>${esc(label)}</h3><span class="mut">${esc(seasonLabel(league))} · ${league.clubCount} clubs</span></div><span class="league-card-arrow" aria-hidden="true">→</span></div>`;
-  const topCards=topLeagueGroups.map(group=>{
+  const competition={id:CHAMPIONS_LEAGUE_ID,name:"Champions League",season:CHAMPIONS_LEAGUE_SEASON};
+  const championsCard=(selectedSeason==="all"||selectedSeason===competition.season)&&matchesSearch(competition)
+   ?`<div class="card pick league-card" data-id="${CHAMPIONS_LEAGUE_ID}"><span class="league-flag">🌍</span><div class="league-card-copy"><h3>Champions League</h3><span class="mut">${esc(competition.season)} · Qualifiers to final</span></div><span class="league-card-arrow" aria-hidden="true">→</span></div>`:"";
+  const topCards=championsCard+topLeagueGroups.map(group=>{
    return availableLeagues.filter(league=>group.names.includes(league.name.toLowerCase())&&matchesSearch(league,group.label))
     .sort((a,b)=>compareSeasons(a.season,b.season))
     .map(league=>leagueCard(league,group.label)).join("");
@@ -689,6 +688,13 @@ async function leagues(){
    otherCards?`<section class="league-group"><h3 class="league-group-title">Other leagues</h3>${otherCards}</section>`:""
   ].join("")||"<p class=\"mut\">No matching leagues.</p>";
   document.querySelectorAll("#L .pick").forEach(card=>card.onclick=async()=>{
+   if(card.dataset.id===CHAMPIONS_LEAGUE_ID){
+    document.querySelectorAll("#L .pick").forEach(item=>item.style.pointerEvents="none");
+    $("#league-error").textContent="Loading Champions League clubs…";
+    try{S.league=await apiGet(`/api/competitions/${CHAMPIONS_LEAGUE_ID}`);rules(1)}
+    catch(error){$("#league-error").textContent=`Could not load Champions League clubs: ${error.message}`;document.querySelectorAll("#L .pick").forEach(item=>item.style.pointerEvents="")}
+    return;
+   }
    const league=DB.leagues.find(l=>l.id===card.dataset.id);
    if(!league)return;
    document.querySelectorAll("#L .pick").forEach(item=>item.style.pointerEvents="none");
@@ -716,11 +722,10 @@ async function leagues(){
 /* ---- Shared party rooms ---- */
 function partyRoomsPage(){
  const saved=readPartySession();
- $("#league-content").innerHTML=`${saved?`<div class="row"><button class="ghost" id="resume-room">Resume room ${esc(saved.code)}</button></div>`:""}<div class="row"><button id="create-room">Create room</button><button class="ghost" id="refresh-rooms">Hidden button</button></div><h2>Party Rooms</h2><div id="room-list" class="room-list"><p class="mut">Loading rooms…</p></div><p class="mut" id="party-error" role="status"></p><h2>Recent Games</h2><p class="mut">The 20 most recently completed party games.</p><div id="recent-game-list" class="room-list"><p class="mut">Loading recent games…</p></div><p class="mut" id="recent-game-error" role="status"></p>`;
+ $("#league-content").innerHTML=`${saved?`<div class="row"><button class="ghost" id="resume-room">Resume room ${esc(saved.code)}</button></div>`:""}<div class="row"><button id="create-room">Create room</button><button class="ghost" id="refresh-rooms">Hidden button</button></div><h2>Party Rooms</h2><div id="room-list" class="room-list"><p class="mut">Loading rooms…</p></div><p class="mut" id="party-error" role="status"></p>`;
  if($("#resume-room"))$("#resume-room").onclick=resumeSavedPartyRoom;
  $("#create-room").onclick=showCreateRoom;
  $("#refresh-rooms").onclick=refreshPartyRooms;
- refreshRecentGames();
 }
 async function refreshPartyRooms(){
  const target=$("#room-list");
@@ -747,31 +752,45 @@ async function refreshPartyRooms(){
 async function refreshRecentGames(){
  const target=$("#recent-game-list");
  if(!target)return;
+ const mode=recentGameMode;
+ const request=target.recentRequest=(target.recentRequest||0)+1;
+ for(const choice of ["solo","party"]){const button=$(`#recent-${choice}`);button.className=choice===mode?"on":"ghost";button.setAttribute("aria-pressed",String(choice===mode))}
+ target.innerHTML='<p class="mut">Loading recent games…</p>';
+ $("#recent-game-error").textContent="";
  try{
-  const games=await apiGet("/api/party-games");
-  if(!target.isConnected)return;
-  target.innerHTML=games.length?games.map(game=>`<div class="card room-card recent-game-card"><div><b>${esc(game.leagueName)}</b><span class="mut"> · ${esc(game.season||"Season unavailable")} · ${esc(game.formation)}</span><div class="mut room-host">${game.managerNames.map(name=>esc(name)).join(" · ")} · ${esc(new Date(game.completedAt).toLocaleString())}</div></div><button class="ghost" type="button" data-recent-game="${esc(game.id)}">View game</button></div>`).join(""):'<p class="mut">No completed party games yet.</p>';
-  target.querySelectorAll("[data-recent-game]").forEach(button=>button.onclick=()=>showRecentGame(button.dataset.recentGame));
+  const games=await apiGet(`/api/${mode}-games`);
+  if(!target.isConnected||target.recentRequest!==request)return;
+  target.innerHTML=games.length?games.slice(0,5).map(game=>mode==="solo"
+   ?`<article class="card room-card recent-game-card solo-recent-game-card" tabindex="0" role="button" aria-label="View ${esc(game.leagueName)} game" data-recent-game="${esc(game.id)}"><div><div class="solo-recent-league"><span class="league-flag">${flagForLeague({name:game.leagueName})}</span><b>${esc(game.leagueName)}</b><span class="mut"> · ${esc(game.season||"Season unavailable")}</span></div>${game.managers.map(manager=>`<div class="mut room-host">${flagForCountry(manager.country)} ${esc(manager.name)} · ${game.leagueName==="Champions League"?`Stage: ${esc(manager.stage||"Unavailable")}`:`Placement: ${manager.placement===null?"Unavailable":`#${manager.placement}`}`}</div>`).join("")}<div class="mut room-host">${esc(new Date(game.completedAt).toLocaleString())}</div></div></article>`
+   :`<div class="card room-card recent-game-card"><div><b>${esc(game.leagueName)}</b><span class="mut"> · ${esc(game.season||"Season unavailable")} · ${esc(game.formation)}</span>${game.managers.map(manager=>`<div class="mut room-host">${esc(manager.name)} · Rating ${manager.rating.toFixed(1)} · ${game.leagueName==="Champions League"?`Stage: ${esc(manager.stage||"Unavailable")}`:`Placement: ${manager.placement===null?"Unavailable":`#${manager.placement}`}`}</div>`).join("")}<div class="mut room-host">${esc(new Date(game.completedAt).toLocaleString())}</div></div><button class="ghost" type="button" data-recent-game="${esc(game.id)}">View game</button></div>`).join(""):`<p class="mut">No completed ${mode} games yet.</p>`;
+  target.querySelectorAll("[data-recent-game]").forEach(card=>{
+   const open=()=>showRecentGame(card.dataset.recentGame,mode);
+   if(mode==="solo"){
+    card.onclick=open;
+    card.onkeydown=event=>{if(event.key==="Enter"||event.key===" "){event.preventDefault();open()}};
+   }else card.onclick=open;
+  });
   const error=$("#recent-game-error");
   if(error)error.textContent="";
  }catch(error){
-  if(!target.isConnected)return;
+  if(!target.isConnected||target.recentRequest!==request)return;
   target.innerHTML="";
   const status=$("#recent-game-error");
   if(status)status.textContent=`Could not load recent games: ${error.message}`;
  }
 }
-async function showRecentGame(id){
+async function showRecentGame(id,mode){
  const content=$("#league-content");
  if(!content)return;
+ $("#recent-games").hidden=true;
  content.innerHTML='<h2>Recent Game</h2><p class="mut">Loading game details…</p>';
  try{
-  const game=await apiGet(`/api/party-games/${encodeURIComponent(id)}`);
-  if(content.isConnected)renderRecentGame(game);
+  const game=await apiGet(`/api/${mode}-games/${encodeURIComponent(id)}`);
+  if(content.isConnected)renderRecentGame(game,mode);
  }catch(error){
   if(!content.isConnected)return;
-  content.innerHTML=`<button class="ghost" id="recent-games-back" type="button">Back to Party Rooms</button><h2>Could not load game</h2><p class="mut" role="status">${esc(error.message)}</p>`;
-  $("#recent-games-back").onclick=partyRoomsPage;
+  content.innerHTML=`<button class="ghost" id="recent-games-back" type="button">Back to recent games</button><h2>Could not load game</h2><p class="mut" role="status">${esc(error.message)}</p>`;
+  $("#recent-games-back").onclick=leagues;
  }
 }
 function recentGameTeam(manager,formation){
@@ -786,19 +805,57 @@ function recentGamePickFeed(manager){
  const hasHistory=manager.picks.every(pick=>Number.isInteger(pick.round)&&pick.club);
  const picks=hasHistory?[...manager.picks].sort((a,b)=>a.round-b.round):manager.picks;
  const notice=hasHistory?"":'<p class="mut">Pick order and clubs were not saved for this game. Players are shown by formation position.</p>';
- const cards=picks.map(pick=>pickChatCard({...pick.player,ratingPenalty:pick.ratingPenalty},manager.name,hasHistory?pick.club:null,hasHistory?pick.round:null)).join("");
+ const cards=picks.map(pick=>pickChatCard({...pick.player,ratingPenalty:pick.ratingPenalty},manager.name,hasHistory?pick.club:null,false)).join("");
  return`<aside class="pick-chat" aria-label="Draft picks"><h3>Pick chat</h3>${notice}<div class="pick-chat-list">${cards}</div></aside>`;
 }
-function renderRecentGame(game){
+function renderRecentGame(game,mode){
+ if(game.leagueName==="Champions League"){renderRecentChampionsGame(game,mode);return}
  let tab="table";
  const draw=()=>{
   const selectedManager=Number(tab);
   const team=Number.isInteger(selectedManager)?game.userTeams[selectedManager]:null;
   const table=`<h2>${game.leagueName==="Champions League"?"Final competition ranking":"Final table"}</h2><div class="card"><table><tr><th>#</th><th>Club</th><th>P</th><th>W</th><th>D</th><th>L</th><th>GD</th><th>Pts</th></tr>${game.standings.map((item,index)=>`<tr class="${item.isManager?"me":""}"><td>${index+1}</td><td>${item.isManager?`${flagForCountry(item.country)} `:""}${esc(item.name)}</td><td>${item.played}</td><td>${item.wins}</td><td>${item.draws}</td><td>${item.losses}</td><td>${item.goalsFor-item.goalsAgainst}</td><td><b>${item.points}</b></td></tr>`).join("")}</table></div>`;
   const tabs=`<div class="tabs"><button class="${tab==="table"?"on":"ghost"}" data-recent-tab="table" type="button">Table</button>${game.userTeams.map((manager,index)=>`<button class="${tab===String(index)?"on":"ghost"}" data-recent-tab="${index}" type="button">${esc(manager.name)}’s XI</button>`).join("")}</div>`;
-  $("#league-content").innerHTML=`<button class="ghost" id="recent-games-back" type="button">Back to Party Rooms</button><h1>${esc(game.leagueName)}</h1><p class="mut">${esc(game.season||"Season unavailable")} · ${esc(game.formation)} · Room ${esc(game.roomCode)} · Completed ${esc(new Date(game.completedAt).toLocaleString())}</p>${tabs}<div id="recent-game-view">${team?`<h2>${esc(team.name)} · ${esc(game.formation)} · rating ${team.rating.toFixed(1)}</h2><div class="draft-board">${pitchHTML(recentGameTeam(team,game.formation))}${recentGamePickFeed(team)}</div>`:table}</div>`;
-  $("#recent-games-back").onclick=partyRoomsPage;
+  $("#league-content").innerHTML=`<button class="ghost" id="recent-games-back" type="button">Back to recent games</button><h1>${esc(game.leagueName)}</h1><p class="mut">${esc(game.season||"Season unavailable")} · ${esc(game.formation)}${mode==="party"?` · Room ${esc(game.roomCode)}`:""} · Completed ${esc(new Date(game.completedAt).toLocaleString())}</p>${tabs}<div id="recent-game-view">${team?`<h2>${esc(team.name)} · ${esc(game.formation)} · rating ${team.rating.toFixed(1)}</h2><div class="draft-board">${pitchHTML(recentGameTeam(team,game.formation))}${recentGamePickFeed(team)}</div>`:table}</div>`;
+  $("#recent-games-back").onclick=leagues;
   document.querySelectorAll("[data-recent-tab]").forEach(button=>button.onclick=()=>{tab=button.dataset.recentTab;draw()});
+ };
+ draw();
+}
+function renderRecentChampionsGame(game,mode){
+ let tab="qualifier",managerIndex=0;
+ const hasHistory=game.userTeams.every(team=>Array.isArray(team.matches));
+ const matches=hasHistory?game.userTeams.flatMap(team=>team.matches).sort((a,b)=>a.screen-b.screen||a.order-b.order):[];
+ const label=team=>team.isManager
+  ?`<span class="team-label">${flagForCountry(team.country)}<span>${esc(team.name)}</span></span>`
+  :teamLabelHTML(team,"team-label",22);
+ const row=match=>`<div class="pl match-result manager-match"><span class="match-result-side ${match.winner==="home"?"tie-winner":""}">${label(match.home)}</span><span class="competition-score"><b>${match.homeGoals}–${match.awayGoals}</b>${match.aggregate?`<small>agg ${match.aggregate.home}–${match.aggregate.away}${match.penalties?" · pens":""}</small>`:match.penalties?"<small>pens</small>":""}</span><span class="match-result-side away ${match.winner==="away"?"tie-winner":""}">${label(match.away)}</span></div>`;
+ const groupedMatches=items=>{
+  const groups=[];
+  for(const match of items){
+   let group=groups[groups.length-1];
+   if(!group||group.title!==match.title){group={title:match.title,matches:[]};groups.push(group)}
+   group.matches.push(match);
+  }
+  return groups.map(group=>`<section class="competition-history-group"><h3 class="competition-history-round">${esc(group.title)}</h3>${group.matches.map(row).join("")}</section>`).join("");
+ };
+ const leaguePhaseTable=()=>{
+  if(!Array.isArray(game.competitionTable))return'<p class="mut">The league-phase table was not saved for this game.</p>';
+  return`<h2>League phase table</h2><div class="card phase-table-card"><table><tr><th>#</th><th>Club</th><th>P</th><th>W</th><th>D</th><th>L</th><th>GD</th><th>Pts</th></tr>${game.competitionTable.map((item,index)=>`<tr class="${item.isManager?"me":""}"><td>${index+1}</td><td>${item.isManager?`${flagForCountry(item.country)} `:""}${item.isManager?esc(item.name):teamLabelHTML({id:item.id,name:item.name},"table-team",22)}</td><td>${item.played}</td><td>${item.wins}</td><td>${item.draws}</td><td>${item.losses}</td><td>${item.goalsFor-item.goalsAgainst}</td><td><b>${item.points}</b></td></tr>`).join("")}</table></div>`;
+ };
+ const draw=()=>{
+  const tabs=[["qualifier","Qualifier"],["league","League"],["knockout","Knockout"],["formation","Formation XI"]];
+  const team=game.userTeams[managerIndex];
+  const phaseMatches=matches.filter(match=>match.phase===tab);
+  const content=tab==="formation"
+   ?`${game.userTeams.length>1?`<label for="recent-manager">Manager</label><select id="recent-manager">${game.userTeams.map((manager,index)=>`<option value="${index}" ${index===managerIndex?"selected":""}>${esc(manager.name)}</option>`).join("")}</select>`:""}<h2>${esc(team.name)} · ${esc(game.formation)} · rating ${team.rating.toFixed(1)}</h2><div class="draft-board">${pitchHTML(recentGameTeam(team,game.formation))}${recentGamePickFeed(team)}</div>`
+   :!hasHistory?'<p class="mut">Match scores were not saved for this game.</p>'
+   :tab==="league"?`${leaguePhaseTable()}${phaseMatches.length?groupedMatches(phaseMatches):'<p class="mut">No manager matches in the league phase.</p>'}`
+   :phaseMatches.length?groupedMatches(phaseMatches):'<p class="mut">No manager matches in this stage.</p>';
+  $("#league-content").innerHTML=`<button class="ghost" id="recent-games-back" type="button">Back to recent games</button><h1>${esc(game.leagueName)}</h1><p class="mut">${esc(game.season||"Season unavailable")} · ${esc(game.formation)}${mode==="party"?` · Room ${esc(game.roomCode)}`:""} · Completed ${esc(new Date(game.completedAt).toLocaleString())}</p><div class="tabs">${tabs.map(([id,text])=>`<button class="${tab===id?"on":"ghost"}" data-recent-tab="${id}" aria-pressed="${tab===id}" type="button">${text}</button>`).join("")}</div><div id="recent-game-view">${content}</div>`;
+  $("#recent-games-back").onclick=leagues;
+  document.querySelectorAll("[data-recent-tab]").forEach(button=>button.onclick=()=>{tab=button.dataset.recentTab;draw()});
+  const manager=$("#recent-manager");if(manager)manager.onchange=()=>{managerIndex=Number(manager.value);draw()};
  };
  draw();
 }
@@ -1099,10 +1156,10 @@ function partyTeam(room,member){
  }
  return team;
 }
-function pickChatCard(pick,managerName,club=null,round=null){
+function pickChatCard(pick,managerName,club=null,showManager=true){
   const positions=positionCodes(pick.position).join(" / ")||"POS";
   const effectiveRating=pick.overallRating-(pick.ratingPenalty||0);
-  return`<div class="pick-chat-card"><span class="pick-chat-user">${round?`Round ${round} · `:""}${esc(managerName)} picked</span><span class="player-flag">${flagForPlayer(pick)}</span><span class="pick-chat-player">${esc(pick.name)}</span><span class="player-positions">${esc(positions)}</span><b class="player-rating">${esc(effectiveRating)}${pick.ratingPenalty?` <small class="pick-chat-penalty">-${pick.ratingPenalty}</small>`:""}</b>${club?teamLabelHTML(club,"team-label pick-chat-club",20):""}</div>`;
+  return`<div class="pick-chat-card">${showManager?`<span class="pick-chat-user">${esc(managerName)} picked</span>`:""}<span class="player-flag">${flagForPlayer(pick)}</span><span class="pick-chat-player">${esc(pick.name)}</span><span class="player-positions">${esc(positions)}</span><b class="player-rating">${esc(effectiveRating)}${pick.ratingPenalty?` <small class="pick-chat-penalty">-${pick.ratingPenalty}</small>`:""}</b>${club?teamLabelHTML(club,"team-label pick-chat-club",20):""}</div>`;
 }
 function partyPickFeed(room){
  const cards=room.picks.map(pick=>{
@@ -1403,6 +1460,7 @@ function soloDraftSnapshot(round,currentClubId){
    picks:team.slots.flatMap((slot,slotIndex)=>slot.p?[{
     slotIndex,
     ratingPenalty:slot.p.ratingPenalty||0,
+    ...(Number.isInteger(slot.p.round)?{round:slot.p.round}:{}),
     player:{
      id:slot.p.id,
      name:slot.p.name,
@@ -1468,7 +1526,7 @@ async function draft(){
    S.teams=resume.teams.map(savedTeam=>{
     const team={name:savedTeam.name,country:user.country,you:savedTeam.you,human:1,slots:slotsFor(S.form)};
     for(const pick of savedTeam.picks){
-     if(!place(team,pick.player,pick.slotIndex,pick.ratingPenalty))throw new Error("Saved draft contains an invalid player position.");
+     if(!place(team,{...pick.player,...(pick.round!==undefined?{round:pick.round}:{})},pick.slotIndex,pick.ratingPenalty))throw new Error("Saved draft contains an invalid player position.");
     }
     return team;
    });
@@ -1536,7 +1594,7 @@ async function draft(){
     const club=(r===firstRound&&resumedClubId?clubs.find(item=>item.id===resumedClubId):null)||selectClub();
     await saveSoloDraftProgress(r,club.id);
     const choice=await view(club,r,"Your own random club this round.");
-    if(choice&&place(me,choice.player,choice.slotIndex,choice.ratingPenalty))taken.add(choice.player.id);
+    if(choice&&place(me,{...choice.player,clubId:club.id,round:r},choice.slotIndex,choice.ratingPenalty))taken.add(choice.player.id);
     for(const team of S.teams.filter(t=>!t.you))await botPick(team,R(clubs));
    }else{
     const club=(r===firstRound&&resumedClubId?clubs.find(item=>item.id===resumedClubId):null)||selectClub(),order=sh(S.teams);
@@ -1546,7 +1604,7 @@ async function draft(){
      if(team.you){
       const orderText=order.map((x,k)=>(k+1)+". "+(x.you?"YOU":esc(x.name))).join("  ");
       const choice=await view(club,r,`Pick order: ${orderText}`);
-      if(choice&&place(me,choice.player,choice.slotIndex,choice.ratingPenalty))taken.add(choice.player.id);
+      if(choice&&place(me,{...choice.player,clubId:club.id,round:r},choice.slotIndex,choice.ratingPenalty))taken.add(choice.player.id);
      }else await botPick(team,club);
     }
    }
@@ -1594,7 +1652,7 @@ async function showMatchPopup(title,homeTeam,awayTeam,events,label,displayName){
  let homeScore=0,awayScore=0;
  if(events.length){
   for(const e of events){
-   await sleep(175); // Simulate time between goal events
+   await sleep(90); // Simulate time between goal events
    const home=e.t==="h",team=home?homeTeam:awayTeam;
    const minute=`<span class="goal-minute">${e.m}’</span>`;
    const details=`<span class="goal-details"><strong>${esc(e.n)}</strong><span>${esc(displayName(team))}</span></span>`;
@@ -1606,10 +1664,10 @@ async function showMatchPopup(title,homeTeam,awayTeam,events,label,displayName){
    score.textContent=`${homeScore}–${awayScore}`;
    score.classList.remove("score-bump");void score.offsetWidth;score.classList.add("score-bump");
   }
-  await sleep(700); // Simulate time after all goal events
+  await sleep(200); // Simulate time after all goal events
  }else{
   goals.innerHTML="<div class='no-goals'>No goals</div>";
-  await sleep(1200); // Simulate time when there are no goals
+  await sleep(600); // Simulate time when there are no goals
  }
  p.remove();
 }
@@ -1699,15 +1757,14 @@ async function championsLeague(){
  const mine=result.assignments.find(team=>team.managerId===myId);
  if(!mine)throw new Error("Your assigned Champions League club is unavailable.");
  const session=S;
- let screen=-1,eliminated=false,savePromise=null,winStreak=0;
+ let screen=-1,eliminated=false,savePromise=null,winStreak=0,summary=null;
  const displayName=team=>team.managerName||team.name;
  const label=(team,className="team-label",size=22)=>team.managerName
   ?`<span class="${className}">${flagForCountry(team.country)}<span>${esc(team.managerName)}</span></span>`
   :teamLabelHTML(team,className,size);
  const leave=()=>{if(S.partyCode)clearPartySession();leagues()};
- const saveResult=()=>{
-  if(savePromise)return savePromise;
-  savePromise=(async()=>{
+ const competitionSummary=()=>{
+  if(summary)return summary;
   const teams=[result.champion,...result.eliminated];
   const stats=new Map(teams.map(team=>[team.id,{name:team.managerName||team.name,isManager:Boolean(team.human),
    country:managers.find(manager=>manager.managerId===team.managerId)?.country||"",played:0,wins:0,draws:0,losses:0,goalsFor:0,goalsAgainst:0,points:0,rating:Number(team.str.toFixed(1))}]));
@@ -1718,23 +1775,41 @@ async function championsLeague(){
    }
   }
   const eliminatedAt=new Map(result.screens.flatMap((item,index)=>(item.eliminated||[]).map(team=>[team.id,index])));
+  for(const team of teams){
+   if(!team.human)continue;
+   const index=eliminatedAt.get(team.id);
+   stats.get(team.id).stage=team.id===result.champion.id?"Winner":index===undefined?"Unavailable":result.screens[index].title.split(" · ")[0];
+  }
   const leagueRank=new Map(result.leagueTable.map((row,index)=>[row.team.id,index]));
   const ranking=teams.sort((a,b)=>(eliminatedAt.get(b.id)??Infinity)-(eliminatedAt.get(a.id)??Infinity)||
    (leagueRank.get(a.id)??Infinity)-(leagueRank.get(b.id)??Infinity)||
    stats.get(b.id).points-stats.get(a.id).points||
    (stats.get(b.id).goalsFor-stats.get(b.id).goalsAgainst)-(stats.get(a.id).goalsFor-stats.get(a.id).goalsAgainst)||
    a.id.localeCompare(b.id));
-  const standings=ranking.map(team=>stats.get(team.id));
-  const myStats=stats.get(mine.id);
+  summary={ranking,stats,standings:ranking.map(team=>stats.get(team.id))};
+  return summary;
+ };
+ const saveResult=()=>{
+  if(savePromise)return savePromise;
+  savePromise=(async()=>{
+  const {ranking,stats,standings}=competitionSummary();
   const isWinner=result.champion.id===mine.id;
   if(isWinner)await unlockAchievement(championsLeagueWinAchievement(S.partyCode?S.partyRoom.championsDifficulty:S.championsDifficulty));
   await recordSeasonResult(S.partyCode?"party":"solo",S.partyCode?(S.partyRoom.formationSpinId||S.partyRoom.simulationSeed):S.draftId,
-   myStats.wins,isWinner,S.partyCode?highestPartyPlacement(ranking,mine):undefined);
-  if(S.partyCode)return await savePartyGame(standings,managers);
-  return true;
+   stats.get(mine.id).wins,isWinner,S.partyCode?highestPartyPlacement(ranking,mine):undefined);
+  const competitionTable=result.leagueTable.map(row=>({
+   id:row.team.id,name:row.team.managerName||row.team.name,isManager:Boolean(row.team.human),country:row.team.country||"",
+   played:row.played,wins:row.wins,draws:row.draws,losses:row.losses,goalsFor:row.gf,goalsAgainst:row.ga,points:row.points
+  }));
+  return await savePartyGame(standings,managers,result.screens,competitionTable);
   })();
   savePromise.then(success=>{if(!success)savePromise=null});
   return savePromise;
+ };
+ const matchRow=(game,current,showRound=false)=>{
+  const managerMatch=!current.table&&(game.home.human||game.away.human);
+  const match=`<div class="pl match-result${managerMatch?" manager-match":""}"${managerMatch?' role="group" aria-label="Manager match"':""}><span class="match-result-side ${game.winner?.id===game.home.id?"tie-winner":""}">${label(game.home)}</span><span class="competition-score"><b>${game.homeGoals}–${game.awayGoals}</b>${game.aggregate?`<small>agg ${game.aggregate.home}–${game.aggregate.away}${game.penalties?" · pens":""}</small>`:game.penalties?"<small>pens</small>":""}</span><span class="match-result-side away ${game.winner?.id===game.away.id?"tie-winner":""}">${label(game.away)}</span></div>`;
+  return showRound?`<div class="competition-history-row"><span class="competition-history-round">${esc(current.title)}</span>${match}</div>`:match;
  };
  const scheduleNext=()=>{
   const marker=app.firstElementChild;
@@ -1746,8 +1821,19 @@ async function championsLeague(){
    scheduleNext();
    return;
   }else if(screen>=result.screens.length){
-   app.innerHTML=`<h1>🏆 ${label(result.champion)} win the Champions League</h1><p class="mut" id="party-save-status" role="status">${S.partyCode?"Saving this game to Recent Games…":""}</p><h2>Your team · ${label(mine)}</h2>${pitchHTML(S.teams.find(team=>team.you))}<p><button id="competition-home">Back to main page</button></p>`;
+   const {ranking,stats}=competitionSummary();
+   const tabs=["table","scores",...result.assignments.map((_,index)=>`team-${index}`)];
+   const table=`<h2>Final competition ranking</h2><p class="mut">Ranked by progress; match totals cover the whole competition.</p><div class="card"><table><tr><th>#</th><th>Club</th><th>P</th><th>W</th><th>D</th><th>L</th><th>GD</th><th>Pts</th></tr>${ranking.map((team,index)=>{const row=stats.get(team.id);return`<tr class="${team.id===mine.id?"me":""}"><td>${index+1}</td><td>${label(team,"team-label table-team")}</td><td>${row.played}</td><td>${row.wins}</td><td>${row.draws}</td><td>${row.losses}</td><td>${row.goalsFor-row.goalsAgainst}</td><td><b>${row.points}</b></td></tr>`}).join("")}</table></div>`;
+   app.innerHTML=`<h1>🏆 ${label(result.champion)} win the Champions League</h1><p class="mut" id="party-save-status" role="status">Saving this game to Recent Games…</p><div class="tabs"><button class="on" id="competition-tab-table" aria-pressed="true">Table</button><button class="ghost" id="competition-tab-scores" aria-pressed="false">Match scores</button>${result.assignments.map((team,index)=>`<button class="ghost" id="competition-tab-team-${index}" aria-pressed="false">${esc(team.managerName)}’s XI</button>`).join("")}</div><div id="competition-view">${table}</div><p><button id="competition-home">Back to main page</button> <button class="ghost" id="skip-save" hidden>Leave without saving</button></p>`;
+   for(const tab of tabs)$("#competition-tab-"+tab).onclick=()=>{
+    for(const item of tabs){const button=$("#competition-tab-"+item);button.className=item===tab?"on":"ghost";button.setAttribute("aria-pressed",String(item===tab))}
+    const team=tab.startsWith("team-")?result.assignments[Number(tab.slice(5))]:null;
+    $("#competition-view").innerHTML=tab==="table"?table:tab==="scores"
+     ?`<h2>Match scores</h2><div class="card matchday-results">${result.screens.map(current=>current.matches.map(game=>matchRow(game,current,true)).join("")).join("")}</div>`
+     :`<h2>${label(team)} · ${esc(S.form)} · rating ${team.str.toFixed(1)}</h2>${pitchHTML(team)}`;
+   };
    $("#competition-home").onclick=async()=>{const button=$("#competition-home");button.disabled=true;if(await saveResult())leave();else button.disabled=false};
+   $("#skip-save").onclick=leave;
    void saveResult();
    return;
   }else{
@@ -1777,15 +1863,13 @@ async function championsLeague(){
     if(S!==session||!marker.isConnected)return;
    }
    const table=current.table?`<div class="card"><table><tr><th>#</th><th>Club</th><th>P</th><th>W</th><th>D</th><th>L</th><th>GD</th><th>Pts</th></tr>${current.table.map((row,index)=>`<tr class="${row.team.id===mine.id?"me":""}"><td>${index+1}</td><td>${label(row.team)}</td><td>${row.played}</td><td>${row.wins}</td><td>${row.draws}</td><td>${row.losses}</td><td>${row.gf-row.ga}</td><td><b>${row.points}</b></td></tr>`).join("")}</table></div>`:"";
-   const matches=current.matches.map(game=>{
-    const managerMatch=!current.table&&(game.home.human||game.away.human);
-    return`<div class="pl match-result${managerMatch?" manager-match":""}"${managerMatch?' role="group" aria-label="Manager match"':""}><span class="match-result-side ${game.winner?.id===game.home.id?"tie-winner":""}">${label(game.home)}</span><span class="competition-score"><b>${game.homeGoals}–${game.awayGoals}</b>${game.aggregate?`<small>agg ${game.aggregate.home}–${game.aggregate.away}${game.penalties?" · pens":""}</small>`:game.penalties?"<small>pens</small>":""}</span><span class="match-result-side away ${game.winner?.id===game.away.id?"tie-winner":""}">${label(game.away)}</span></div>`;
-   }).join("");
+   const matches=current.matches.map(game=>matchRow(game,current)).join("");
    const justEliminated=!eliminated&&current.eliminated?.some(team=>team.id===mine.id);
    if(justEliminated)eliminated=true;
-   app.innerHTML=`<h1>${esc(current.title)}</h1><p class="mut">Your team: ${label(mine)}${eliminated?" · eliminated":""}</p>${current.associationRestrictionsRelaxed?'<p class="mut">Some association restrictions were relaxed to complete the draw.</p>':""}${table}<div class="card matchday-results">${matches}</div>${justEliminated?'<p>Your team has been eliminated. Continue watching or leave the competition.</p><div class="row"><button id="competition-next">Continue watching</button><button class="ghost" id="competition-leave">Leave competition</button></div>':""}<p class="mut" id="party-save-status" role="status"></p>`;
+   app.innerHTML=`<h1>${esc(current.title)}</h1><p class="mut">Your team: ${label(mine)}${eliminated?" · eliminated":""}</p>${current.associationRestrictionsRelaxed?'<p class="mut">Some association restrictions were relaxed to complete the draw.</p>':""}${table}<div class="card matchday-results">${matches}</div>${justEliminated?'<p>Your team has been eliminated. Continue watching or leave the competition.</p><div class="row"><button id="competition-next">Continue watching</button><button class="ghost" id="competition-leave">Leave competition</button><button class="ghost" id="skip-save" hidden>Leave without saving</button></div>':""}<p class="mut" id="party-save-status" role="status"></p>`;
    if(justEliminated){
     $("#competition-leave").onclick=async()=>{const button=$("#competition-leave");button.disabled=true;if(await saveResult())leave();else button.disabled=false};
+    $("#skip-save").onclick=leave;
     $("#competition-next").onclick=()=>{const button=$("#competition-next");button.disabled=true;void advance()};
    }else scheduleNext();
   }
@@ -1803,36 +1887,72 @@ async function finish(tbl){
  const mine=S.all.find(team=>team.you);
  for(const code of seasonAchievements({played:mine?.P||0,losses:mine?.L,isWinner:Boolean(sorted[0]?.you),isParty:Boolean(S.partyCode),leagueId:S.league.id}))await unlockAchievement(code);
  if(mine)await recordSeasonResult(S.partyCode?"party":"solo",S.partyCode?(S.partyRoom.formationSpinId||S.partyRoom.simulationSeed):S.draftId,mine.W,Boolean(sorted[0]?.you),S.partyCode?highestPartyPlacement(sorted,mine):undefined);
- let standings=null;
- if(S.partyCode){
-  standings=sorted.map(team=>({name:team.name,isManager:Boolean(team.human),country:team.country||"",played:team.P,wins:team.W,draws:team.D,losses:team.L,goalsFor:team.GF,goalsAgainst:team.GA,points:team.Pt,rating:Number(team.str.toFixed(1))}));
- }
- let tab="table";const draw=()=>{const selected=tab==="table"?null:hum[Number(tab)];app.innerHTML=`<h1>🏆 ${esc(sorted[0].name)} win the league</h1>${S.partyCode?'<p class="mut" id="party-save-status" role="status">Saving this game to Recent Games…</p>':""}<div class="tabs"><button class="${tab=="table"?"on":"ghost"}" data-t="table">Table</button>${hum.map((team,index)=>`<button class="${tab===String(index)?"on":"ghost"}" data-t="${index}">${esc(team.name)}’s XI</button>`).join("")}</div>
+ const standings=sorted.map(team=>({name:team.name,isManager:Boolean(team.human),country:team.country||"",played:team.P,wins:team.W,draws:team.D,losses:team.L,goalsFor:team.GF,goalsAgainst:team.GA,points:team.Pt,rating:Number(team.str.toFixed(1))}));
+ let tab="table",savePromise=null,saveFailed=false,saveStatus="Saving this game to Recent Games…";
+ const saveResult=()=>{
+  if(!savePromise){
+   savePromise=savePartyGame(standings,hum).then(success=>{
+    saveFailed=!success;
+    saveStatus=success?"Saved to Recent Games.":`${$("#party-save-status")?.textContent||"Could not save this game."} Select Back to retry.`;
+    const status=$("#party-save-status");if(status)status.textContent=saveStatus;
+    const skip=$("#skip-save");if(skip)skip.hidden=success;
+    if(!success)savePromise=null;
+    return success;
+   });
+  }
+  return savePromise;
+ };
+ const draw=()=>{const selected=tab==="table"?null:hum[Number(tab)];app.innerHTML=`<h1>🏆 ${esc(sorted[0].name)} win the league</h1><p class="mut" id="party-save-status" role="status">${esc(saveStatus)}</p><div class="tabs"><button class="${tab=="table"?"on":"ghost"}" data-t="table">Table</button>${hum.map((team,index)=>`<button class="${tab===String(index)?"on":"ghost"}" data-t="${index}">${esc(team.name)}’s XI</button>`).join("")}</div>
  <div id="v">${selected?`<h2>${esc(selected.name)} · ${S.form} · rating ${selected.str.toFixed(1)}</h2>${pitchHTML(selected)}`:tbl("","Final table")}</div>
- <p><button id="home" style="width:100%;font-size:1.5rem;padding:18px">Back to main page</button></p>`;
- document.querySelectorAll("[data-t]").forEach(b=>b.onclick=()=>{tab=b.dataset.t;draw()});$("#home").onclick=()=>{if(S.partyCode)clearPartySession();leagues()}};draw();
- if(standings)void savePartyGame(standings,hum);
+ <p><button id="home" style="width:100%;font-size:1.5rem;padding:18px">Back to main page</button> <button class="ghost" id="skip-save" ${saveFailed?"":"hidden"}>Leave without saving</button></p>`;
+ const leave=()=>{if(S.partyCode)clearPartySession();leagues()};
+ document.querySelectorAll("[data-t]").forEach(b=>b.onclick=()=>{tab=b.dataset.t;draw()});$("#home").onclick=async()=>{const button=$("#home");button.disabled=true;if(await saveResult())leave();else button.disabled=false};$("#skip-save").onclick=leave};draw();
+ void saveResult();
 }
-function partyGameTeams(teams,clubs){
+function partyGameTeams(teams,clubs,allowMissingHistory=false){
  const clubsById=new Map(clubs.map(club=>[club.id,club]));
- return teams.map(team=>({name:team.name,country:team.country||"",rating:Number(team.str.toFixed(1)),picks:team.slots.flatMap((slot,slotIndex)=>{
+ return teams.map(team=>{
+  const hasRounds=team.slots.every(slot=>slot.p&&Number.isInteger(slot.p.round));
+  const hasHistory=hasRounds&&team.slots.every(slot=>clubsById.has(slot.p.clubId));
+  if(!hasHistory&&(!allowMissingHistory||hasRounds))throw new Error("Draft pick order or club details are unavailable.");
+  return {name:team.name,country:team.country||"",rating:Number(team.str.toFixed(1)),picks:team.slots.flatMap((slot,slotIndex)=>{
   if(!slot.p)return[];
   const club=clubsById.get(slot.p.clubId);
-  if(!club||!Number.isInteger(slot.p.round))throw new Error("Draft pick order or club details are unavailable.");
-  return[{slotIndex,position:slot.pos,ratingPenalty:slot.p.ratingPenalty||0,round:slot.p.round,club:{id:club.id,name:club.name},player:{id:slot.p.playerId||slot.p.id,name:slot.p.name,nationalityCode:slot.p.nationalityCode,position:slot.p.position,overallRating:slot.p.overallRating}}];
- })}));
+  return[{slotIndex,position:slot.pos,ratingPenalty:slot.p.ratingPenalty||0,...(hasHistory?{round:slot.p.round,club:{id:club.id,name:club.name}}:{}),player:{id:slot.p.playerId||slot.p.id,name:slot.p.name,nationalityCode:slot.p.nationalityCode,position:slot.p.position,overallRating:slot.p.overallRating}}];
+ })};
+ });
 }
-async function savePartyGame(standings,teams){
+function saveChampionsMatches(userTeams,teams,screens){
+ for(const team of userTeams)team.matches=[];
+ const side=team=>({id:team.id,name:team.managerName||team.name,isManager:Boolean(team.human),country:team.country||""});
+ for(const [screenIndex,screen] of screens.entries()){
+  if(!["qualifier","league","knockout"].includes(screen.phase))throw new Error("Competition match phase is unavailable.");
+  for(const [order,match] of screen.matches.entries()){
+   if(!match.home.human&&!match.away.human)continue;
+   const owner=teams.findIndex(team=>(match.home.human&&team.managerId===match.home.managerId)||(match.away.human&&team.managerId===match.away.managerId));
+   if(owner<0)throw new Error("Competition match manager is unavailable.");
+   if(match.winner&&match.winner.id!==match.home.id&&match.winner.id!==match.away.id)throw new Error("Competition match winner is invalid.");
+   userTeams[owner].matches.push({screen:screenIndex,order,phase:screen.phase,title:screen.title,home:side(match.home),away:side(match.away),
+    homeGoals:match.homeGoals,awayGoals:match.awayGoals,aggregate:match.aggregate||null,penalties:Boolean(match.penalties),
+    winner:match.winner?(match.winner.id===match.home.id?"home":"away"):null});
+  }
+ }
+}
+async function savePartyGame(standings,teams,championsScreens,competitionTable){
  try{
-  const userTeams=partyGameTeams(teams,S.league.clubs);
-  await apiPost("/api/party-games",{roomCode:S.partyCode,leagueName:S.league.name,season:S.league.season||"",formation:S.form,standings,userTeams});
+  const isParty=Boolean(S.partyCode);
+  const userTeams=partyGameTeams(teams,S.league.clubs,!isParty);
+  if(championsScreens)saveChampionsMatches(userTeams,teams,championsScreens);
+  await apiPost(`/api/${isParty?"party":"solo"}-games`,{...(isParty?{roomCode:S.partyCode}:{draftId:S.draftId}),leagueName:S.league.name,season:S.league.season||"",formation:S.form,standings,userTeams,...(competitionTable?{competitionTable}:{})});
   const status=$("#party-save-status");
   if(status)status.textContent="Saved to Recent Games.";
   return true;
  }catch(error){
-  console.error("Could not save completed party game:",error);
+  console.error("Could not save completed game:",error);
   const status=$("#party-save-status");
   if(status)status.textContent=`Could not save this game to Recent Games: ${error.message}`;
+  const skip=$("#skip-save");
+  if(skip)skip.hidden=false;
   return false;
  }
 }

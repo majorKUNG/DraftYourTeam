@@ -151,6 +151,7 @@ function validateDraftSnapshot(snapshot) {
   const formationSlots = slotsFor(snapshot.formation);
   const seenSlots = new Set();
   const seenPlayers = new Set();
+  const seenRounds = new Set();
   const teams = snapshot.teams.map((team) => {
     if (
       !team ||
@@ -185,14 +186,18 @@ function validateDraftSnapshot(snapshot) {
         player.overallRating < 0 ||
         player.overallRating > 100 ||
         ![0, 10].includes(pick.ratingPenalty)
+        || (pick.round !== undefined &&
+          (!Number.isInteger(pick.round) || pick.round < 1 || pick.round >= snapshot.round || seenRounds.has(pick.round)))
       ) {
         throw new AuthError(400, "Saved draft player data is invalid.");
       }
       seenSlots.add(pick.slotIndex);
       seenPlayers.add(player.id);
+      if (pick.round !== undefined) seenRounds.add(pick.round);
       return {
         slotIndex: pick.slotIndex,
         ratingPenalty: pick.ratingPenalty,
+        ...(pick.round !== undefined ? { round: pick.round } : {}),
         player: {
           id: player.id,
           name: player.name,

@@ -7,7 +7,7 @@ import {
   createPartyRoomService,
   PartyRoomError,
 } from "./party-room-service.js";
-import { createPartyGameService, PartyGameError } from "./party-game-service.js";
+import { createPartyGameService, createSoloGameService, PartyGameError } from "./party-game-service.js";
 import { MAX_PARTY_GAME_SNAPSHOT_BYTES } from "./party-limits.js";
 import { getChampionsLeague, CHAMPIONS_LEAGUE_ID } from "./champions-league-data.js";
 
@@ -22,6 +22,7 @@ const prisma = new PrismaClient({ adapter });
 const auth = createAuthService(prisma);
 const partyRooms = createPartyRoomService(prisma, { competition: () => getChampionsLeague(prisma) });
 const partyGames = createPartyGameService(prisma);
+const soloGames = createSoloGameService(prisma);
 const AUTH_COOKIE = "draft_session";
 const SESSION_MAX_AGE_SECONDS = 30 * 24 * 60 * 60;
 
@@ -217,23 +218,23 @@ async function handleRequest(request, response) {
     return;
   }
 
-  if (url.pathname === "/api/party-games" && request.method === "GET") {
-    sendJson(response, 200, await partyGames.list());
+  if (["/api/party-games", "/api/solo-games"].includes(url.pathname) && request.method === "GET") {
+    sendJson(response, 200, await (url.pathname === "/api/party-games" ? partyGames : soloGames).list());
     return;
   }
 
-  if (url.pathname === "/api/party-games" && request.method === "POST") {
-    sendJson(response, 201, await partyGames.record(await readJson(request, MAX_PARTY_GAME_SNAPSHOT_BYTES)));
+  if (["/api/party-games", "/api/solo-games"].includes(url.pathname) && request.method === "POST") {
+    sendJson(response, 201, await (url.pathname === "/api/party-games" ? partyGames : soloGames).record(await readJson(request, MAX_PARTY_GAME_SNAPSHOT_BYTES)));
     return;
   }
 
   if (
     segments.length === 3 &&
     segments[0] === "api" &&
-    segments[1] === "party-games" &&
+    ["party-games", "solo-games"].includes(segments[1]) &&
     request.method === "GET"
   ) {
-    sendJson(response, 200, await partyGames.get(decodeURIComponent(segments[2])));
+    sendJson(response, 200, await (segments[1] === "party-games" ? partyGames : soloGames).get(decodeURIComponent(segments[2])));
     return;
   }
 
