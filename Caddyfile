@@ -11,7 +11,7 @@
 		reverse_proxy 127.0.0.1:5174
 	}
 
-	@assets path_regexp ^/(assets/(logo|stadium|pwa-192|pwa-512|pwa-maskable|pwa-apple)\.png|club-emblems/[0-9]+\.png|node_modules/flag-icons/flags/(1x1|4x3)/[a-z-]+\.svg)$
+	@assets path_regexp ^/(assets/(logo|stadium|pwa-192|pwa-512|pwa-maskable|pwa-apple)\.png|assets/(draft-football|rewinding-clock)\.svg|club-emblems/[0-9]+\.png|node_modules/flag-icons/flags/(1x1|4x3)/[a-z-]+\.svg)$
 	handle @assets {
 		reverse_proxy 127.0.0.1:5174
 	}

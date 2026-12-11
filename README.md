@@ -63,8 +63,8 @@ use the app. Do not store sensitive data in this development instance.
    home network. Carrier-grade NAT or blocked inbound ports may prevent access.
 
 The proxy deliberately blocks new frontend paths by default. Update its
-allowlist when adding modules or assets, and verify that private files remain
-inaccessible. Keep Caddy and Vite updated and back up the database.
+allowlist in `Caddyfile` when adding modules or assets, and verify that private
+files remain inaccessible. Keep Caddy and Vite updated and back up the database.
 
 ## Database
 

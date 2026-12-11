@@ -271,6 +271,8 @@ async function handleRequest(request, response) {
         result = partyRooms.setChampionsDifficulty(code, token, body.difficulty);
       } else if (action === "start") {
         result = await partyRooms.start(code, token);
+      } else if (action === "return-to-lobby") {
+        result = partyRooms.returnToLobby(code, token);
       } else if (action === "rule") {
         result = partyRooms.setRule(code, token, body.rule);
       } else if (action === "spin") {

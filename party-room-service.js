@@ -380,6 +380,17 @@ export function createPartyRoomService(prisma, { chooseClub = randomItem, compet
     return snapshot(room, member.id);
   }
 
+  function returnToLobby(code, token) {
+    const { room, member } = authenticatedRoom(code, token);
+    requireHost(room, member);
+    if (room.stage !== "rules") {
+      throw new PartyRoomError(409, "The room can only return to the lobby from draft rules.");
+    }
+    room.stage = "lobby";
+    room.revision++;
+    return snapshot(room, member.id);
+  }
+
   function setRule(code, token, rule) {
     const { room, member } = authenticatedRoom(code, token);
     requireHost(room, member);
@@ -614,6 +625,7 @@ export function createPartyRoomService(prisma, { chooseClub = randomItem, compet
     chooseLeague,
     setChampionsDifficulty,
     start,
+    returnToLobby,
     setRule,
     spinFormation,
     setFormation,

@@ -127,6 +127,24 @@ test("a host can start a selected league without waiting for another member", as
   assert.equal(started.selectedLeague.id, "league-a");
 });
 
+test("a host can return from draft rules to the lobby", async () => {
+  const rooms = createPartyRoomService(prisma);
+  const created = await rooms.create({
+    name: "Host",
+    country: "Sweden",
+    access: "open",
+    leagueMode: "host",
+  });
+
+  await rooms.setLeague(created.room.code, created.token, "league-a");
+  await rooms.start(created.room.code, created.token);
+  const returned = rooms.returnToLobby(created.room.code, created.token);
+
+  assert.equal(returned.stage, "lobby");
+  assert.equal(returned.selectedLeague.id, "league-a");
+  assert.throws(() => rooms.returnToLobby(created.room.code, "invalid"), { status: 403 });
+});
+
 test("a lobby accepts eight managers, rejects a ninth, and reopens when one leaves", async () => {
   const rooms = createPartyRoomService(prisma);
   const host = await rooms.create({ name: "Host", country: "Sweden", access: "open", leagueMode: "vote" });

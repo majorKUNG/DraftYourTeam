@@ -9,7 +9,7 @@
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/assets/pwa-apple.png">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>⚽</text></svg>">
-<link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;700&family=Barlow:wght@400;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600&family=Inter:wght@400;600;700&family=Roboto+Condensed:wght@700&family=Teko:wght@700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
 <script type="module">import 'flag-icons/css/flag-icons.min.css';</script>
 <script>
@@ -231,14 +231,16 @@ function renderTopBar(){
  if(!bar||!topBarVisible||!username)return;
  bar.hidden=false;
  bar.innerHTML=`<div class="topbar-inner"><div class="topbar-brand"><img src="/assets/logo.png" alt=""><span>MAJORAZO</span></div><div class="topbar-grid">
- <div class="topbar-card card" aria-label="${profileStats.streak} day play streak"><span class="topbar-icon" aria-hidden="true">🔥</span><strong>${profileStats.streak}</strong></div>
+ <div class="topbar-card card" aria-label="${profileStats.streak} day play streak"><span class="topbar-icon" aria-hidden="true">🔥</span><strong class="stat-value">${profileStats.streak}</strong></div>
  <button class="topbar-card card" id="topbar-profile" type="button" aria-label="View profile for ${esc(username)}"><span class="topbar-flag">${flagForCountry(user.country)}</span><strong class="topbar-username">${esc(username)}</strong></button>
- <button class="topbar-card card" id="topbar-home" type="button" aria-label="Home - leagues"><span class="topbar-icon" aria-hidden="true">🏠</span></button>
- <button class="topbar-card card" id="topbar-achievements" type="button" aria-label="View achievements, ${profileStats.achievementCount} unlocked"><span class="topbar-icon" aria-hidden="true">🏆</span><strong>${profileStats.achievementCount}</strong></button>
+ <button class="topbar-card card" id="topbar-home" type="button" aria-label="${account?"Main menu":"Home - leagues"}"><span class="topbar-icon" aria-hidden="true">🏠</span></button>
+ <button class="topbar-card card" id="topbar-achievements" type="button" aria-label="View achievements, ${profileStats.achievementCount} unlocked"><span class="topbar-icon" aria-hidden="true">🏆</span><strong class="stat-value">${profileStats.achievementCount}</strong></button>
  </div></div><p id="topbar-status" class="mut" role="status" aria-live="polite"></p>`;
  $("#topbar-home").onclick=()=>{
   if(partyPollTimer)clearInterval(partyPollTimer);
-  partyPollTimer=null;S={mode:"solo"};leagues();
+  partyPollTimer=null;
+  if(account){home();return}
+  S={mode:"solo"};leagues();
  };
  $("#topbar-achievements").onclick=()=>{void showAchievements()};
  $("#topbar-profile").onclick=()=>{void showProfile()};
@@ -261,7 +263,7 @@ async function showProfile(){
  if(document.querySelector(".profile-dialog"))return;
  const username=account?.username||user.name;
  const draftCount=mode=>`${esc(statistics[`${mode}Drafts`])}${statistics.draftCountIncomplete?.[mode]?"+":""}`;
- const partners=statistics.mostPlayedWith.length?statistics.mostPlayedWith.map(item=>`${esc(item.name)} (${esc(item.count)})`).join(", "):"No party partners recorded yet.";
+ const partners=statistics.mostPlayedWith.length?statistics.mostPlayedWith.map(item=>`${esc(item.name)} (<span class="stat-value">${esc(item.count)}</span>)`).join(", "):"No party partners recorded yet.";
  const dialog=document.createElement("dialog");
  dialog.className="achievements-dialog profile-dialog";
  dialog.setAttribute("aria-labelledby","profile-title");
@@ -280,7 +282,7 @@ async function showProfile(){
  const closeButton=()=>{dialog.querySelector("[data-close-profile]").onclick=()=>dialog.close()};
  const renderProfile=()=>{
   currentView="profile";
-  setContent(`<div class="achievement-dialog-header"><div><h1 id="profile-title">${esc(username)}</h1><p class="mut">Your draft statistics · Select a statistic for the top 10</p></div><button class="ghost" type="button" data-close-profile>Close</button></div><div class="profile-stats">${metrics.map(([key,label,value])=>`<button type="button" class="card profile-stat profile-stat-button" data-leaderboard="${key}" aria-label="${label}: ${value}. View top 10"><span>${label}</span><strong>${value} <span aria-hidden="true">›</span></strong></button>`).join("")}<div class="card profile-stat"><span>Most played with</span><strong>${partners}</strong></div><p class="mut profile-stats-note">${account?"Historical party games were matched by name, not verified account identity. ":""}Older statistics may be incomplete. Highest placement requires at least two managers.</p></div>`);
+  setContent(`<div class="achievement-dialog-header"><div><h1 id="profile-title">${esc(username)}</h1><p class="mut">Your draft statistics · Select a statistic for the top 10</p></div><button class="ghost" type="button" data-close-profile>Close</button></div><div class="profile-stats">${metrics.map(([key,label,value])=>`<button type="button" class="card profile-stat profile-stat-button" data-leaderboard="${key}" aria-label="${label}: ${value}. View top 10"><span>${label}</span><strong class="stat-value">${value} <span aria-hidden="true">›</span></strong></button>`).join("")}<div class="card profile-stat"><span>Most played with</span><strong>${partners}</strong></div><p class="mut profile-stats-note">${account?"Historical party games were matched by name, not verified account identity. ":""}Older statistics may be incomplete. Highest placement requires at least two managers.</p></div>`);
   closeButton();
   dialog.querySelectorAll("[data-leaderboard]").forEach(button=>button.onclick=()=>{void showLeaderboard(button.dataset.leaderboard)});
  };
@@ -298,7 +300,7 @@ async function showProfile(){
    if(currentView!==view||!dialog.open)return;
    if(data.metric!==metric||!Array.isArray(data.entries)||data.entries.length>10||data.entries.some(item=>
     typeof item.username!=="string"||(item.country!==null&&typeof item.country!=="string")||!Number.isInteger(item.amount)||item.amount<0))throw new Error("Leaderboard data is invalid.");
-   results.innerHTML=data.entries.length?`<ol class="leaderboard-list">${data.entries.map(item=>`<li class="card leaderboard-entry"><span class="leaderboard-name"><span role="img" aria-label="${esc(item.country||"Country unknown")}">${flagForCountry(item.country)}</span><span>${esc(item.username)}</span></span><strong>${item.amount}</strong></li>`).join("")}</ol><p class="mut profile-stats-note">Historical party results and some country flags are based on name matches and may be incomplete.</p>`:'<p class="mut">No registered accounts yet.</p>';
+   results.innerHTML=data.entries.length?`<ol class="leaderboard-list">${data.entries.map(item=>`<li class="card leaderboard-entry"><span class="leaderboard-name"><span role="img" aria-label="${esc(item.country||"Country unknown")}">${flagForCountry(item.country)}</span><span>${esc(item.username)}</span></span><strong class="stat-value">${item.amount}</strong></li>`).join("")}</ol><p class="mut profile-stats-note">Historical party results and some country flags are based on name matches and may be incomplete.</p>`:'<p class="mut">No registered accounts yet.</p>';
   }catch(error){
    if(currentView!==view||!dialog.open)return;
    console.error("Could not load leaderboard:",error);
@@ -544,16 +546,74 @@ document.addEventListener("click",e=>{const picker=$("#country-picker");if(picke
 
 /* ---- Screen 1: account + country ---- */
 function home(message=""){
- hideTopBar();
+ if(account){
+  topBarVisible=true;
+  renderTopBar();
+  if(!profileStatsLoaded)loadProfileStats();
+ }else hideTopBar();
  const selectedCountry=DB.countries.includes(user.country)?user.country:DB.countries[0];
- app.innerHTML=`<div class="auth-page"><img class="home-logo" src="/assets/logo.png" alt="Majorazo football logo"><div class="auth-heading"><span class="eyebrow">YOUR FOOTBALL. YOUR TEAM.</span><h1>Welcome to Majorazo</h1><p class="mut">Build your dream XI and take on the league.</p></div><div class="card auth-card">
- ${account?`<p>Signed in as <b>${esc(account.username)}</b></p>`:`<label for="nm">Username</label><input id="nm" maxlength="24" autocomplete="username" value="${esc(user.name||"")}" placeholder="Username"><label for="pw">Password</label><input id="pw" type="password" minlength="8" maxlength="128" autocomplete="current-password" placeholder="At least 8 characters">`}
- <label for="co">Country</label><div id="country-picker" class="country-picker">
- <span id="country-flag">${flagForCountry(selectedCountry)}</span><input id="co" type="text" role="combobox" aria-autocomplete="none" aria-haspopup="listbox" aria-controls="country-options" aria-expanded="false" readonly value="${esc(selectedCountry)}"><span class="country-chevron" aria-hidden="true"></span>
- <div id="country-options" class="country-menu" role="listbox" aria-label="Country options" hidden>${DB.countries.map((c,i)=>`<div id="country-option-${i}" class="country-option" role="option" tabindex="-1" data-country="${esc(c)}" aria-selected="${c==selectedCountry}">${flagForCountry(c)}<span>${esc(c)}</span></div>`).join("")}</div></div>
- <div class="row">${account?`<button id="go" type="button">Continue</button><button class="ghost" id="logout" type="button">Log out</button>`:`<button id="login" type="button">Login</button><button class="ghost" id="register" type="button">Register</button><button class="ghost" id="guest" type="button">Continue as guest</button>`}</div><p class="mut" id="msg" role="status">${esc(message)}</p></div>
- ${account?`<div id="saved-draft"></div>`:""}<p class="auth-footer"><a class="formations-link" href="/formations">Preview formations</a><a class="formations-link" href="/league-teams">League Teams</a></p></div>`;
+ app.innerHTML=`
+  <div class="auth-page">  <!-- Selection screen -->
+   <img class="home-logo" src="/assets/logo.png" alt="Majorazo football logo">
+   <div class="auth-heading">
+    <span class="eyebrow">YOUR FOOTBALL. YOUR TEAM.</span>
+    <h1 style="text-transform: uppercase">${account?`WELCOME BACK, ${esc(account.username)}`:"Welcome to Majorazo"}</h1>
+    <p class="mut">${account?"Choose what you would like to do.":"Build your dream XI and take on the league."}</p>
+   </div>
+   ${account?`
+    <div class="dashboard-choice-grid">
+     <button class="card dashboard-choice" id="start-draft" type="button">
+      <span class="dashboard-choice-icon" aria-hidden="true"><img src="./assets/draft-football.svg?v=1" alt=""></span>
+      <strong>DRAFT</strong>
+      <span class="dashboard-choice-arrow" aria-hidden="true">›</span>
+    
+     </button>
+     <button class="card dashboard-choice" id="open-recent-games" type="button">
+      <span class="dashboard-choice-icon" aria-hidden="true"><img src="./assets/rewinding-clock.svg?v=3" alt=""></span>
+      <strong>RECENT GAMES</strong>
+      <span class="dashboard-choice-arrow" aria-hidden="true">›</span>
+     
+     </button>
+    </div>
+    <div class="row dashboard-actions">
+     <button class="ghost" id="logout" type="button">Log out</button>
+    </div>
+   `:`
+    <div class="card auth-card">
+     <label for="nm">Username</label>
+     <input id="nm" maxlength="24" autocomplete="username" value="${esc(user.name||"")}" placeholder="Username">
+     <label for="pw">Password</label>
+     <input id="pw" type="password" minlength="8" maxlength="128" autocomplete="current-password" placeholder="At least 8 characters">
+     <label for="co">Country</label>
+     <div id="country-picker" class="country-picker">
+      <span id="country-flag">${flagForCountry(selectedCountry)}</span>
+      <input id="co" type="text" role="combobox" aria-autocomplete="none" aria-haspopup="listbox" aria-controls="country-options" aria-expanded="false" readonly value="${esc(selectedCountry)}">
+      <span class="country-chevron" aria-hidden="true"></span>
+      <div id="country-options" class="country-menu" role="listbox" aria-label="Country options" hidden>
+       ${DB.countries.map((c,i)=>`
+        <div id="country-option-${i}" class="country-option" role="option" tabindex="-1" data-country="${esc(c)}" aria-selected="${c==selectedCountry}">
+         ${flagForCountry(c)}
+         <span>${esc(c)}</span>
+        </div>
+       `).join("")}
+      </div>
+     </div>
+     <div class="row">
+      <button id="login" type="button">Login</button>
+      <button class="ghost" id="register" type="button">Register</button>
+      <button class="ghost" id="guest" type="button">Guest</button>
+     </div>
+     <p class="mut" id="msg" role="status">${esc(message)}</p>
+    </div>
+   `}
+   ${account?`<div id="saved-draft"></div>`:""}
+   <p class="auth-footer">
+    <a class="formations-link" href="/formations">Preview formations</a>
+    <a class="formations-link" href="/league-teams">League Teams</a>
+   </p>
+  </div>`;
  const picker=$("#country-picker"),input=$("#co"),menu=$("#country-options"),options=Array.from(document.querySelectorAll(".country-option"));
+ if(picker){
  const activeIndex=()=>Math.max(0,options.findIndex(option=>option.getAttribute("aria-selected")==="true"));
  const openMenu=()=>{setCountryMenuOpen(true);options[activeIndex()].focus()};
  const selectCountry=option=>{
@@ -583,6 +643,9 @@ function home(message=""){
   if(e.key==="Enter"||e.key===" "){e.preventDefault();if(current>=0)selectCountry(options[current])}
  };
  options.forEach(option=>option.onclick=()=>selectCountry(option));
+ }
+ if($("#start-draft"))$("#start-draft").onclick=()=>{S={mode:"solo"};leagues()};
+ if($("#open-recent-games"))$("#open-recent-games").onclick=recentGamesPage;
  const continueToLeagues=async()=>{
   const name=account?account.username:$("#nm").value.trim();
   if(!name){$("#msg").textContent="Enter a username to continue.";return}
@@ -594,7 +657,6 @@ function home(message=""){
   }
   user={...user,name,country};save();S={mode:"solo"};leagues();
  };
- if($("#go"))$("#go").onclick=continueToLeagues;
  if($("#guest"))$("#guest").onclick=continueToLeagues;
  const submitAccount=async action=>{
   const button=$(`#${action}`);
@@ -622,6 +684,17 @@ function home(message=""){
 }
 /* ---- Screen 2: leagues + solo/party filter ---- */
 let recentGameMode="solo";
+async function recentGamesPage(){
+ if(partyPollTimer)clearInterval(partyPollTimer);
+ partyPollTimer=null;
+ topBarVisible=true;
+ renderTopBar();
+ loadProfileStats();
+ app.innerHTML=`<div class="section-heading recent-games-heading"><div><span class="eyebrow">MATCH HISTORY</span><h2>Recent Games</h2></div><button class="ghost" id="recent-games-menu" type="button">Main menu</button></div><div class="tabs" aria-label="Recent game mode"><button id="recent-solo" type="button">Solo</button><button id="recent-party" type="button">Party</button></div><div id="recent-game-list" class="room-list"><p class="mut">Loading recent games…</p></div><p class="mut" id="recent-game-error" role="status"></p><div id="recent-game-detail" hidden></div>`;
+ $("#recent-games-menu").onclick=()=>account?home():leagues();
+ for(const choice of ["solo","party"])$(`#recent-${choice}`).onclick=()=>{recentGameMode=choice;void refreshRecentGames()};
+ void refreshRecentGames();
+}
 async function leagues(){
  if(partyPollTimer)clearInterval(partyPollTimer);
  const mode=S.mode||"solo";
@@ -629,13 +702,10 @@ async function leagues(){
  topBarVisible=true;
  renderTopBar();
  loadProfileStats();
- app.innerHTML=`<div class="league-hero"><span class="eyebrow">YOUR NEXT MATCH STARTS HERE</span><h1>Build your dream team.</h1><p class="mut">Choose your mode, pick a league and make every selection count.</p></div><div class="mode-heading"><h3>Select mode</h3></div>
+ app.innerHTML=`<img class="league-logo" src="/assets/logo.png" alt="Majorazo"><div class="mode-heading"><h3>Select mode</h3></div>
  <div class="row mode-controls">
- <button id="m1" class="${S.mode=="solo"?"on":"ghost"}">Solo</button><button id="m2" class="${S.mode=="party"?"on":"ghost"}">Party</button>
- <button class="ghost" id="chg">Change name</button></div><section id="recent-games"><div class="section-heading"><div><span class="eyebrow">MATCH HISTORY</span><h2>Recent games</h2></div><span class="mut">Latest five completed games</span></div><div class="tabs" aria-label="Recent game mode"><button id="recent-solo" type="button">Solo</button><button id="recent-party" type="button">Party</button></div><div id="recent-game-list" class="room-list"><p class="mut">Loading recent games…</p></div><p class="mut" id="recent-game-error" role="status"></p></section><div id="league-content"><p class="mut">Loading leagues…</p></div>`;
- $("#m1").onclick=()=>{S.mode="solo";leagues()};$("#m2").onclick=()=>{S.mode="party";leagues()};$("#chg").onclick=home;
- for(const choice of ["solo","party"])$(`#recent-${choice}`).onclick=()=>{recentGameMode=choice;void refreshRecentGames()};
- void refreshRecentGames();
+ <button id="m1" class="${S.mode=="solo"?"on":"ghost"}">Solo</button><button id="m2" class="${S.mode=="party"?"on":"ghost"}">Party</button></div><div id="league-content"><p class="mut">Loading leagues…</p></div>`;
+ $("#m1").onclick=()=>{S.mode="solo";leagues()};$("#m2").onclick=()=>{S.mode="party";leagues()};
  try{
   DB.leagues=await apiGet(S.mode==="party"?"/api/rooms/leagues":"/api/leagues");
  }catch(error){
@@ -684,7 +754,7 @@ async function leagues(){
    .sort((a,b)=>a.name.localeCompare(b.name)||compareSeasons(a.season,b.season))
    .map(league=>leagueCard(league,league.name)).join("");
   $("#L").innerHTML=[
-   topCards?`<section class="league-group"><h3 class="league-group-title">Top 5</h3>${topCards}</section>`:"",
+   topCards?`<section class="league-group"><h3 class="league-group-title">Top 6</h3>${topCards}</section>`:"",
    otherCards?`<section class="league-group"><h3 class="league-group-title">Other leagues</h3>${otherCards}</section>`:""
   ].join("")||"<p class=\"mut\">No matching leagues.</p>";
   document.querySelectorAll("#L .pick").forEach(card=>card.onclick=async()=>{
@@ -722,10 +792,9 @@ async function leagues(){
 /* ---- Shared party rooms ---- */
 function partyRoomsPage(){
  const saved=readPartySession();
- $("#league-content").innerHTML=`${saved?`<div class="row"><button class="ghost" id="resume-room">Resume room ${esc(saved.code)}</button></div>`:""}<div class="row"><button id="create-room">Create room</button><button class="ghost" id="refresh-rooms">Hidden button</button></div><h2>Party Rooms</h2><div id="room-list" class="room-list"><p class="mut">Loading rooms…</p></div><p class="mut" id="party-error" role="status"></p>`;
+ $("#league-content").innerHTML=`${saved?`<div class="row"><button class="ghost" id="resume-room">Resume room ${esc(saved.code)}</button></div>`:""}<div class="row"><button id="create-room">Create room</button></div><h2>Party Rooms</h2><div id="room-list" class="room-list"><p class="mut">Loading rooms…</p></div><p class="mut" id="party-error" role="status"></p>`;
  if($("#resume-room"))$("#resume-room").onclick=resumeSavedPartyRoom;
  $("#create-room").onclick=showCreateRoom;
- $("#refresh-rooms").onclick=refreshPartyRooms;
 }
 async function refreshPartyRooms(){
  const target=$("#room-list");
@@ -760,15 +829,12 @@ async function refreshRecentGames(){
  try{
   const games=await apiGet(`/api/${mode}-games`);
   if(!target.isConnected||target.recentRequest!==request)return;
-  target.innerHTML=games.length?games.slice(0,5).map(game=>mode==="solo"
-   ?`<article class="card room-card recent-game-card solo-recent-game-card" tabindex="0" role="button" aria-label="View ${esc(game.leagueName)} game" data-recent-game="${esc(game.id)}"><div><div class="solo-recent-league"><span class="league-flag">${flagForLeague({name:game.leagueName})}</span><b>${esc(game.leagueName)}</b><span class="mut"> · ${esc(game.season||"Season unavailable")}</span></div>${game.managers.map(manager=>`<div class="mut room-host">${flagForCountry(manager.country)} ${esc(manager.name)} · ${game.leagueName==="Champions League"?`Stage: ${esc(manager.stage||"Unavailable")}`:`Placement: ${manager.placement===null?"Unavailable":`#${manager.placement}`}`}</div>`).join("")}<div class="mut room-host">${esc(new Date(game.completedAt).toLocaleString())}</div></div></article>`
-   :`<div class="card room-card recent-game-card"><div><b>${esc(game.leagueName)}</b><span class="mut"> · ${esc(game.season||"Season unavailable")} · ${esc(game.formation)}</span>${game.managers.map(manager=>`<div class="mut room-host">${esc(manager.name)} · Rating ${manager.rating.toFixed(1)} · ${game.leagueName==="Champions League"?`Stage: ${esc(manager.stage||"Unavailable")}`:`Placement: ${manager.placement===null?"Unavailable":`#${manager.placement}`}`}</div>`).join("")}<div class="mut room-host">${esc(new Date(game.completedAt).toLocaleString())}</div></div><button class="ghost" type="button" data-recent-game="${esc(game.id)}">View game</button></div>`).join(""):`<p class="mut">No completed ${mode} games yet.</p>`;
+  target.innerHTML=games.length?games.slice(0,5).map(game=>
+   `<article class="card room-card recent-game-card clickable-recent-game-card" tabindex="0" role="button" aria-label="View ${esc(game.leagueName)} game" data-recent-game="${esc(game.id)}"><div><div class="recent-game-league"><span class="league-flag">${flagForLeague({name:game.leagueName})}</span><b>${esc(game.leagueName)}</b><span class="mut"> · ${esc(game.season||"Season unavailable")}</span></div>${game.managers.map(manager=>`<div class="mut room-host">${flagForCountry(manager.country)} ${esc(manager.name)} · ${game.leagueName==="Champions League"?`Stage: ${esc(manager.stage||"Unavailable")}`:`Placement: ${manager.placement===null?"Unavailable":`#${manager.placement}`}`}</div>`).join("")}<div class="mut room-host">${esc(new Date(game.completedAt).toLocaleString())}</div></div></article>`).join(""):`<p class="mut">No completed ${mode} games yet.</p>`;
   target.querySelectorAll("[data-recent-game]").forEach(card=>{
    const open=()=>showRecentGame(card.dataset.recentGame,mode);
-   if(mode==="solo"){
-    card.onclick=open;
-    card.onkeydown=event=>{if(event.key==="Enter"||event.key===" "){event.preventDefault();open()}};
-   }else card.onclick=open;
+   card.onclick=open;
+   card.onkeydown=event=>{if(event.key==="Enter"||event.key===" "){event.preventDefault();open()}};
   });
   const error=$("#recent-game-error");
   if(error)error.textContent="";
@@ -780,17 +846,19 @@ async function refreshRecentGames(){
  }
 }
 async function showRecentGame(id,mode){
- const content=$("#league-content");
+ const content=$("#recent-game-detail");
  if(!content)return;
- $("#recent-games").hidden=true;
+ $("#recent-game-list").hidden=true;
+ $("#recent-game-error").hidden=true;
+ content.hidden=false;
  content.innerHTML='<h2>Recent Game</h2><p class="mut">Loading game details…</p>';
  try{
   const game=await apiGet(`/api/${mode}-games/${encodeURIComponent(id)}`);
   if(content.isConnected)renderRecentGame(game,mode);
  }catch(error){
   if(!content.isConnected)return;
-  content.innerHTML=`<button class="ghost" id="recent-games-back" type="button">Back to recent games</button><h2>Could not load game</h2><p class="mut" role="status">${esc(error.message)}</p>`;
-  $("#recent-games-back").onclick=leagues;
+  content.innerHTML=`<button class="ghost" id="recent-games-back" type="button">Back to Recent Games</button><h2>Could not load game</h2><p class="mut" role="status">${esc(error.message)}</p>`;
+  $("#recent-games-back").onclick=recentGamesPage;
  }
 }
 function recentGameTeam(manager,formation){
@@ -816,8 +884,8 @@ function renderRecentGame(game,mode){
   const team=Number.isInteger(selectedManager)?game.userTeams[selectedManager]:null;
   const table=`<h2>${game.leagueName==="Champions League"?"Final competition ranking":"Final table"}</h2><div class="card"><table><tr><th>#</th><th>Club</th><th>P</th><th>W</th><th>D</th><th>L</th><th>GD</th><th>Pts</th></tr>${game.standings.map((item,index)=>`<tr class="${item.isManager?"me":""}"><td>${index+1}</td><td>${item.isManager?`${flagForCountry(item.country)} `:""}${esc(item.name)}</td><td>${item.played}</td><td>${item.wins}</td><td>${item.draws}</td><td>${item.losses}</td><td>${item.goalsFor-item.goalsAgainst}</td><td><b>${item.points}</b></td></tr>`).join("")}</table></div>`;
   const tabs=`<div class="tabs"><button class="${tab==="table"?"on":"ghost"}" data-recent-tab="table" type="button">Table</button>${game.userTeams.map((manager,index)=>`<button class="${tab===String(index)?"on":"ghost"}" data-recent-tab="${index}" type="button">${esc(manager.name)}’s XI</button>`).join("")}</div>`;
-  $("#league-content").innerHTML=`<button class="ghost" id="recent-games-back" type="button">Back to recent games</button><h1>${esc(game.leagueName)}</h1><p class="mut">${esc(game.season||"Season unavailable")} · ${esc(game.formation)}${mode==="party"?` · Room ${esc(game.roomCode)}`:""} · Completed ${esc(new Date(game.completedAt).toLocaleString())}</p>${tabs}<div id="recent-game-view">${team?`<h2>${esc(team.name)} · ${esc(game.formation)} · rating ${team.rating.toFixed(1)}</h2><div class="draft-board">${pitchHTML(recentGameTeam(team,game.formation))}${recentGamePickFeed(team)}</div>`:table}</div>`;
-  $("#recent-games-back").onclick=leagues;
+  $("#recent-game-detail").innerHTML=`<button class="ghost" id="recent-games-back" type="button">Back to Recent Games</button><h1>${esc(game.leagueName)}</h1><p class="mut">${esc(game.season||"Season unavailable")} · ${esc(game.formation)}${mode==="party"?` · Room ${esc(game.roomCode)}`:""} · Completed ${esc(new Date(game.completedAt).toLocaleString())}</p>${tabs}<div id="recent-game-view">${team?`<h2>${esc(team.name)} · ${esc(game.formation)} · rating ${team.rating.toFixed(1)}</h2><div class="draft-board">${pitchHTML(recentGameTeam(team,game.formation))}${recentGamePickFeed(team)}</div>`:table}</div>`;
+  $("#recent-games-back").onclick=recentGamesPage;
   document.querySelectorAll("[data-recent-tab]").forEach(button=>button.onclick=()=>{tab=button.dataset.recentTab;draw()});
  };
  draw();
@@ -852,8 +920,8 @@ function renderRecentChampionsGame(game,mode){
    :!hasHistory?'<p class="mut">Match scores were not saved for this game.</p>'
    :tab==="league"?`${leaguePhaseTable()}${phaseMatches.length?groupedMatches(phaseMatches):'<p class="mut">No manager matches in the league phase.</p>'}`
    :phaseMatches.length?groupedMatches(phaseMatches):'<p class="mut">No manager matches in this stage.</p>';
-  $("#league-content").innerHTML=`<button class="ghost" id="recent-games-back" type="button">Back to recent games</button><h1>${esc(game.leagueName)}</h1><p class="mut">${esc(game.season||"Season unavailable")} · ${esc(game.formation)}${mode==="party"?` · Room ${esc(game.roomCode)}`:""} · Completed ${esc(new Date(game.completedAt).toLocaleString())}</p><div class="tabs">${tabs.map(([id,text])=>`<button class="${tab===id?"on":"ghost"}" data-recent-tab="${id}" aria-pressed="${tab===id}" type="button">${text}</button>`).join("")}</div><div id="recent-game-view">${content}</div>`;
-  $("#recent-games-back").onclick=leagues;
+  $("#recent-game-detail").innerHTML=`<button class="ghost" id="recent-games-back" type="button">Back to Recent Games</button><h1>${esc(game.leagueName)}</h1><p class="mut">${esc(game.season||"Season unavailable")} · ${esc(game.formation)}${mode==="party"?` · Room ${esc(game.roomCode)}`:""} · Completed ${esc(new Date(game.completedAt).toLocaleString())}</p><div class="tabs">${tabs.map(([id,text])=>`<button class="${tab===id?"on":"ghost"}" data-recent-tab="${id}" aria-pressed="${tab===id}" type="button">${text}</button>`).join("")}</div><div id="recent-game-view">${content}</div>`;
+  $("#recent-games-back").onclick=recentGamesPage;
   document.querySelectorAll("[data-recent-tab]").forEach(button=>button.onclick=()=>{tab=button.dataset.recentTab;draw()});
   const manager=$("#recent-manager");if(manager)manager.onchange=()=>{managerIndex=Number(manager.value);draw()};
  };
@@ -1045,12 +1113,13 @@ function renderPartyLobby(room){
  const membersVoted=room.members.filter(member=>member.choiceLeagueId).length;
  const canStart=room.leagueMode==="host"?!!room.selectedLeague:room.leagueMode==="vote"?membersVoted===room.members.length:true;
  const modeText=room.leagueMode==="host"?"The host chooses the league.":room.leagueMode==="vote"?"Everyone submits one choice; the host can start after all members have voted.":"A league is randomized from all available leagues when the host starts.";
- app.innerHTML=`<div class="room-page-heading"><h2>Party lobby</h2><div class="row">${partySoundButtonHTML()}<button class="ghost" id="leave-room">Leave</button></div></div><p class="mut">Room <b>${esc(room.code)}</b> · ${room.locked?"🔒 Private":"Open"} · ${esc(modeText)}</p>
- <div class="card">${room.members.map(member=>`<div class="pl">${flagForCountry(member.country)} <span>${esc(member.name)}${member.isHost?" · host":""}</span><span class="mut">${member.id===room.memberId?"you":"joined"}</span></div>`).join("")}</div>
- ${room.leagueMode==="host"?`<div class="card"><b>Selected league:</b> ${room.selectedLeague?`${flagForLeague(room.selectedLeague)} ${esc(room.selectedLeague.name)} · ${esc(room.selectedLeague.season||"")}`:host?"The host has not chosen a league yet.":"Waiting for the host to choose a league."}</div>`:""}
+ const soundButton=partySoundButtonHTML();
+ app.innerHTML=`<div class="room-page-heading party-lobby-heading"><h2>Party lobby</h2><button class="ghost" id="leave-room">LEAVE</button></div>${soundButton?`<div class="party-lobby-sound">${soundButton}</div>`:""}<p class="mut">Room <b>${esc(room.code)}</b> · ${room.locked?"🔒 Private":"Open"} · ${esc(modeText)}</p>
+ ${room.members.map(member=>`<div class="pl">${flagForCountry(member.country)} <span>${esc(member.name)}${member.isHost?" · host":""}</span><span class="mut">${member.id===room.memberId?"you":"joined"}</span></div>`).join("")}
+ ${room.leagueMode==="host"?`<span class="eyebrow">SELECTED LEAGUE</span><div class="card">${room.selectedLeague?`${flagForLeague(room.selectedLeague)} ${esc(room.selectedLeague.name)} · ${esc(room.selectedLeague.season||"")}`:host?"Not selected":"Waiting for the host to choose a league."}</div>`:""}
  ${room.leagueMode==="host"&&host?`<div class="card"><label for="host-league">Choose league</label><select id="host-league"><option value="">Select a league</option>${DB.leagues.map(league=>`<option value="${esc(league.id)}">${esc(league.name)} · ${esc(league.season||"Season unavailable")}</option>`).join("")}</select><button id="save-host-league">Set league</button></div>`:""}
  ${room.leagueMode==="vote"?`<div class="card"><p>${membersVoted}/${room.members.length} members have chosen.</p><label for="vote-league">Your league choice</label><select id="vote-league"><option value="">Select a league</option>${DB.leagues.map(league=>`<option value="${esc(league.id)}">${esc(league.name)} · ${esc(league.season||"Season unavailable")}</option>`).join("")}</select><button id="submit-vote">Submit choice</button><div class="mut">${room.members.map(member=>`${flagForCountry(member.country)} ${esc(member.name)}: ${member.choiceLeagueId?"chosen":"not chosen"}`).join(" · ")}</div></div>`:""}
- <div class="card"><label for="champions-difficulty">Champions League draft pool</label><select id="champions-difficulty" ${host?"":"disabled"}>${championsDifficultyHTML(room.championsDifficulty||"all")}</select><p class="mut">Applies only if Champions League is selected. There are no direct third qualifying round entrants.</p></div>
+ ${room.selectedLeague?.id===CHAMPIONS_LEAGUE_ID?`<label class="eyebrow" for="champions-difficulty">DRAFT POOL</label><div class="card"><select id="champions-difficulty" ${host?"":"disabled"}>${championsDifficultyHTML(room.championsDifficulty||"all")}</select></div>`:""}
  <p class="mut" id="party-error" role="status"></p>${host?`<button id="start-room" ${canStart?"":"disabled"}>Start session</button>`:"<p class=\"mut\">Waiting for the host to start the session.</p>"}`;
  wirePartySoundButton();
  if($("#host-league"))$("#host-league").value=hostLeague;
@@ -1067,7 +1136,7 @@ function renderPartyLobby(room){
   try{await applyPartyRoom(await partyRoomAction("vote",{leagueId:$("#vote-league").value}))}
   catch(error){$("#party-error").textContent=error.message}
  };
- if(host)$("#champions-difficulty").onchange=async event=>{
+ if(host&&$("#champions-difficulty"))$("#champions-difficulty").onchange=async event=>{
   event.target.disabled=true;
   try{await applyPartyRoom(await partyRoomAction("champions-difficulty",{difficulty:event.target.value}))}
   catch(error){$("#party-error").textContent=error.message;event.target.disabled=false;event.target.value=room.championsDifficulty||"all"}
@@ -1272,8 +1341,15 @@ async function renderPartyDraft(room){
 function rules(solo){
  if(solo)S.humans=[{name:user.name,country:user.country,you:1}];
  const champions=solo&&S.league&&S.league.id===CHAMPIONS_LEAGUE_ID;
- app.innerHTML=`<h2>Draft rules</h2>${S.partyRoom?.selectedLeague?`<p class="mut">League: ${flagForLeague(S.partyRoom.selectedLeague)} ${esc(S.partyRoom.selectedLeague.name)} · ${esc(S.partyRoom.selectedLeague.season||"")}</p>`:""}${champions?`<div class="card"><label for="champions-difficulty">Champions League draft pool</label><select id="champions-difficulty">${championsDifficultyHTML(S.championsDifficulty||"all")}</select><p class="mut">There are no direct third qualifying round entrants; league phase includes only direct entrants.</p></div>`:""}<div class="card pick" data-r="1"><h3>${solo?"":"1 · "}Random clubs</h3><p>${solo?"Each of your picks comes from a random club.":"Each of your picks comes from your own random club. Draft independently without waiting for other managers."}</p></div>
+ app.innerHTML=`<button class="ghost" id="rules-back" type="button">BACK</button><h2>Draft rules</h2>${S.partyRoom?.selectedLeague?`<p class="mut">League: ${flagForLeague(S.partyRoom.selectedLeague)} ${esc(S.partyRoom.selectedLeague.name)} · ${esc(S.partyRoom.selectedLeague.season||"")}</p>`:""}${champions?`<div class="card"><label for="champions-difficulty">Champions League draft pool</label><select id="champions-difficulty">${championsDifficultyHTML(S.championsDifficulty||"all")}</select><p class="mut">ct third qualifying round entrants; league phase includes only direct entrants.</p></div>`:""}<div class="card pick" data-r="1"><h3>${solo?"":"1 · "}Random clubs</h3><p>${solo?"Each of your picks comes from a random club.":"Each of your picks comes from your own random club. Draft independently without waiting for other managers."}</p></div>There are no dire
  ${solo?"":`<div class="card pick" data-r="2"><h3>2 · Shared club, random order</h3><p>Everyone gets the same random club each round, in a random pick order. Once a player is taken, he’s gone.</p></div>`}<p class="mut" id="party-error" role="status"></p>`;
+ $("#rules-back").onclick=async()=>{
+ if(!S.partyCode){leagues();return}
+ const button=$("#rules-back");
+ button.disabled=true;
+ try{await applyPartyRoom(await partyRoomAction("return-to-lobby"))}
+ catch(error){$("#party-error").textContent=error.message;button.disabled=false}
+ };
  document.querySelectorAll(".pick").forEach(e=>e.onclick=async()=>{
   S.rule=+e.dataset.r;
   if(champions)S.championsDifficulty=$("#champions-difficulty").value;
@@ -1659,12 +1735,12 @@ async function showMatchPopup(title,homeTeam,awayTeam,events,label,displayName){
    const goal=document.createElement("div");goal.className=`goal-event ${home?"home":"away"}`;
    goal.innerHTML=home?`${minute}${details}`:`${details}${minute}`;
    goals.appendChild(goal);
-   await sleep(90); // Simulate time for goal animation
+   await sleep(120); // Simulate time for goal animation
    if(home)homeScore++;else awayScore++;
    score.textContent=`${homeScore}–${awayScore}`;
    score.classList.remove("score-bump");void score.offsetWidth;score.classList.add("score-bump");
   }
-  await sleep(200); // Simulate time after all goal events
+  await sleep(400); // Simulate time after all goal events
  }else{
   goals.innerHTML="<div class='no-goals'>No goals</div>";
   await sleep(600); // Simulate time when there are no goals
@@ -1904,7 +1980,7 @@ async function finish(tbl){
  };
  const draw=()=>{const selected=tab==="table"?null:hum[Number(tab)];app.innerHTML=`<h1>🏆 ${esc(sorted[0].name)} win the league</h1><p class="mut" id="party-save-status" role="status">${esc(saveStatus)}</p><div class="tabs"><button class="${tab=="table"?"on":"ghost"}" data-t="table">Table</button>${hum.map((team,index)=>`<button class="${tab===String(index)?"on":"ghost"}" data-t="${index}">${esc(team.name)}’s XI</button>`).join("")}</div>
  <div id="v">${selected?`<h2>${esc(selected.name)} · ${S.form} · rating ${selected.str.toFixed(1)}</h2>${pitchHTML(selected)}`:tbl("","Final table")}</div>
- <p><button id="home" style="width:100%;font-size:1.5rem;padding:18px">Back to main page</button> <button class="ghost" id="skip-save" ${saveFailed?"":"hidden"}>Leave without saving</button></p>`;
+ <p><button id="home" style="width:100%;padding:18px">Back to main page</button> <button class="ghost" id="skip-save" ${saveFailed?"":"hidden"}>Leave without saving</button></p>`;
  const leave=()=>{if(S.partyCode)clearPartySession();leagues()};
  document.querySelectorAll("[data-t]").forEach(b=>b.onclick=()=>{tab=b.dataset.t;draw()});$("#home").onclick=async()=>{const button=$("#home");button.disabled=true;if(await saveResult())leave();else button.disabled=false};$("#skip-save").onclick=leave};draw();
  void saveResult();

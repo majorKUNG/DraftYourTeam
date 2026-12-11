@@ -306,11 +306,11 @@ test("recent Champions League tabs show manager matches by phase and selectable 
     },
   };
   const context = vm.createContext({
-    $: selector => selector === "#league-content" ? content : elements.get(selector.slice(1)),
+    $: selector => selector === "#recent-game-detail" ? content : elements.get(selector.slice(1)),
     document: { querySelectorAll: () => buttons },
     esc: value => String(value).replace(/[&<>"]/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[char]),
     flagForCountry: () => "", teamLabelHTML: team => team.name, recentGameTeam: manager => manager,
-    pitchHTML: team => `<pitch>${team.name}</pitch>`, recentGamePickFeed: () => "", leagues() {},
+    pitchHTML: team => `<pitch>${team.name}</pitch>`, recentGamePickFeed: () => "", recentGamesPage() {},
   });
   vm.runInContext(code, context);
   const side = (name, isManager = true) => ({ id: name, name, isManager, country: "Sweden" });
@@ -358,6 +358,86 @@ test("recent Champions League tabs show manager matches by phase and selectable 
   context.game = { ...game, userTeams: [{ name: "Alice", rating: 80, matches: [] }], competitionTable: null };
   vm.runInContext('renderRecentGame(game,"solo")', context);
   assert.match(html, /No manager matches in this stage/);
+});
+
+test("signed-in home separates Draft and Recent Games choices", async () => {
+  const source = await readFile(new URL("../index.html", import.meta.url), "utf8");
+  const start = source.indexOf('function home(message=""){');
+  const end = source.indexOf("\n/* ---- Screen 2:", start);
+  const elements = new Map([
+    ["start-draft", {}],
+    ["open-recent-games", {}],
+  ]);
+  const app = { innerHTML: "" };
+  let destination = "";
+  let topBarRendered = false;
+  let profileStatsLoaded = false;
+  const context = vm.createContext({
+    app,
+    account: { username: "Alice" },
+    user: { name: "Alice", country: "Sweden" },
+    DB: { countries: ["Sweden"] },
+    S: {},
+    $: selector => selector === "#app" ? app : elements.get(selector.slice(1)) || null,
+    document: { querySelectorAll: () => [] },
+    esc: value => String(value),
+    flagForCountry: () => "",
+    topBarVisible: false,
+    profileStatsLoaded: false,
+    renderTopBar() { topBarRendered = true; },
+    loadProfileStats() { profileStatsLoaded = true; },
+    hideTopBar() { context.topBarVisible = false; },
+    loadSavedDraftOffer() {},
+    leagues() { destination = "draft"; },
+    recentGamesPage() { destination = "recent"; },
+  });
+  vm.runInContext(source.slice(start, end), context);
+  vm.runInContext("home()", context);
+  assert.equal(context.topBarVisible, true);
+  assert.equal(topBarRendered, true);
+  assert.equal(profileStatsLoaded, true);
+  assert.match(app.innerHTML, /id="start-draft"/);
+  assert.match(app.innerHTML, /id="open-recent-games"/);
+  assert.doesNotMatch(app.innerHTML, /id="country-picker"|id="league-content"|Select league/);
+  await elements.get("start-draft").onclick();
+  assert.equal(destination, "draft");
+  await elements.get("open-recent-games").onclick();
+  assert.equal(destination, "recent");
+});
+
+test("Recent Games is a separate page with solo and party history tabs", async () => {
+  const source = await readFile(new URL("../index.html", import.meta.url), "utf8");
+  const start = source.indexOf("async function recentGamesPage(){");
+  const end = source.indexOf("async function leagues(){", start);
+  const elements = new Map([
+    ["recent-games-menu", {}],
+    ["recent-solo", {}],
+    ["recent-party", {}],
+  ]);
+  const app = { innerHTML: "" };
+  const refreshedModes = [];
+  const context = vm.createContext({
+    app,
+    account: { username: "Alice" },
+    partyPollTimer: null,
+    topBarVisible: false,
+    recentGameMode: "solo",
+    $: selector => selector === "#app" ? app : elements.get(selector.slice(1)) || null,
+    renderTopBar() {},
+    loadProfileStats() {},
+    refreshRecentGames() { refreshedModes.push(context.recentGameMode); },
+    clearInterval() {},
+    home() {},
+    leagues() {},
+  });
+  vm.runInContext(source.slice(start, end), context);
+  await vm.runInContext("recentGamesPage()", context);
+  assert.match(app.innerHTML, /id="recent-solo"/);
+  assert.match(app.innerHTML, /id="recent-party"/);
+  assert.match(app.innerHTML, /id="recent-game-list"/);
+  assert.doesNotMatch(app.innerHTML, /Select mode|Select league|id="league-content"/);
+  elements.get("recent-party").onclick();
+  assert.deepEqual(refreshedModes, ["solo", "party"]);
 });
 
 test("recent game pick cards use saved order and clubs, with a clear legacy fallback", async () => {
@@ -421,12 +501,14 @@ test("recent game mode switching displays at most five and ignores stale request
   const makeGames = mode => Array.from({ length: 7 }, (_, index) => ({
     id: `${mode}-${index}`, leagueName: index ? "League" : "Champions League",
     season: "2026", formation: "4-3-3", completedAt: "2026-01-01T00:00:00Z",
-    managers: [{ name: `${mode} ${index}`, rating: 80, stage: "Final", placement: 2 }]
+    managers: [{ name: `${mode} ${index}`, country: "Sweden", rating: 80, stage: "Final", placement: 2 }]
   }));
   const context = vm.createContext({
     recentGameMode: "solo",
     $: selector => selector === "#recent-game-list" ? target : selector === "#recent-game-error" ? error : buttons[selector.slice(8)],
     apiGet: path => path.includes("solo") ? new Promise(resolve => { resolveSolo = resolve; }) : Promise.resolve(makeGames("party")),
+    flagForLeague: league => `league-flag-${league.name}`,
+    flagForCountry: country => `country-flag-${country}`,
     esc: value => String(value),
   });
   vm.runInContext(code, context);
@@ -435,14 +517,15 @@ test("recent game mode switching displays at most five and ignores stale request
   await vm.runInContext("refreshRecentGames()", context);
   resolveSolo(makeGames("solo"));
   await slow;
-  assert.equal((target.innerHTML.match(/recent-game-card/g) || []).length, 5);
-  assert.match(target.innerHTML, /party 0 · Rating 80\.0 · Stage: Final/);
+  assert.equal((target.innerHTML.match(/<article class="card room-card recent-game-card clickable-recent-game-card"/g) || []).length, 5);
+  assert.match(target.innerHTML, /country-flag-Sweden party 0 · Stage: Final/);
+  assert.doesNotMatch(target.innerHTML, /4-3-3|Rating|View game/);
   assert.match(target.innerHTML, /Placement: #2/);
   assert.doesNotMatch(target.innerHTML, /solo 0|party 5/);
   assert.equal(buttons.party["aria-pressed"], "true");
 });
 
-test("solo recent game cards show flags without formation or rating and open on click or keyboard", async () => {
+test("solo and party recent game cards share styling and open on click or keyboard", async () => {
   const source = await readFile(new URL("../index.html", import.meta.url), "utf8");
   const code = source.slice(source.indexOf("async function refreshRecentGames()"), source.indexOf("async function showRecentGame("));
   const card = { dataset: { recentGame: "game-1" }, onclick: null, onkeydown: null };
@@ -456,7 +539,7 @@ test("solo recent game cards show flags without formation or rating and open on 
     apiGet: async () => [{
       id: "game-1", leagueName: "Premier League", season: "2026/2027", formation: "4-3-3",
       completedAt: "2026-12-10T00:00:00Z",
-      managers: [{ name: "Manager", country: "Sweden", placement: 2 }],
+      managers: [{ name: "Manager", country: "Sweden", rating: 76.2, placement: 2 }],
     }],
     flagForLeague: league => `league-flag-${league.name}`,
     flagForCountry: country => `country-flag-${country}`,
@@ -473,4 +556,20 @@ test("solo recent game cards show flags without formation or rating and open on 
   assert.deepEqual(opened, [["game-1", "solo"]]);
   card.onkeydown({ key: " ", preventDefault() {} });
   assert.equal(opened.length, 2);
+
+  context.recentGameMode = "party";
+  context.apiGet = async () => [{
+    id: "game-1", leagueName: "Champions League", season: "2026/2027", formation: "3-5-2",
+    completedAt: "2026-12-10T00:00:00Z",
+    managers: [{ name: "Manager", country: "Sweden", rating: 76.2, stage: "Unavailable" }],
+  }];
+  await vm.runInContext("refreshRecentGames()", context);
+  assert.match(target.innerHTML, /league-flag-Champions League/);
+  assert.match(target.innerHTML, /country-flag-Sweden Manager · Stage: Unavailable/);
+  assert.doesNotMatch(target.innerHTML, /View game|3-5-2|Rating/);
+  assert.match(target.innerHTML, /clickable-recent-game-card/);
+  card.onclick();
+  assert.deepEqual(opened.at(-1), ["game-1", "party"]);
+  card.onkeydown({ key: "Enter", preventDefault() {} });
+  assert.deepEqual(opened.at(-1), ["game-1", "party"]);
 });
