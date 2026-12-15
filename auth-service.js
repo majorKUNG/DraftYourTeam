@@ -311,6 +311,19 @@ export function createAuthService(prisma, { now = () => Date.now() } = {}) {
     await prisma.userSession.deleteMany({ where: { tokenHash: hashToken(token) } });
   }
 
+  async function searchUsernames(value) {
+    if (typeof value !== "string" || !/^[A-Za-z0-9_-]{1,24}$/.test(value)) {
+      throw new AuthError(400, "Enter 1-24 letters, numbers, underscores, or hyphens.");
+    }
+    const prefix = value.toLowerCase();
+    return prisma.user.findMany({
+      where: { usernameNormalized: { gte: prefix, lt: `${prefix}\uffff` } },
+      orderBy: { usernameNormalized: "asc" },
+      select: { username: true },
+      take: 10,
+    });
+  }
+
   async function getDraftProgress(userId) {
     const saved = await prisma.savedDraftProgress.findUnique({
       where: { userId },
@@ -506,6 +519,7 @@ export function createAuthService(prisma, { now = () => Date.now() } = {}) {
     login,
     authenticate,
     logout,
+    searchUsernames,
     getDraftProgress,
     saveDraftProgress,
     clearDraftProgress,

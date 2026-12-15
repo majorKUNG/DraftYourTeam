@@ -68,6 +68,7 @@ function normalizeGame(game, mode) {
     return {
       name: requiredText(team.name, "Team name", 100),
       isManager: team.isManager,
+      ...(team.clubId !== undefined ? { clubId: requiredText(team.clubId, "Club ID", 128) } : {}),
       country: typeof team.country === "string" ? team.country.trim().slice(0, 40) : "",
       played: boundedInteger(team.played, "Games played"),
       wins: boundedInteger(team.wins, "Wins"),

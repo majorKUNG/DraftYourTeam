@@ -153,6 +153,31 @@ function createMemoryPrisma() {
   };
 }
 
+test("username suggestions use a bounded, case-insensitive literal prefix", async () => {
+  const users = [
+    { username: "A_One", usernameNormalized: "a_one" },
+    { username: "A_Two", usernameNormalized: "a_two" },
+    { username: "AXOther", usernameNormalized: "axother" },
+    ...Array.from({ length: 12 }, (_, index) => ({
+      username: `Bob${String(index).padStart(2, "0")}`,
+      usernameNormalized: `bob${String(index).padStart(2, "0")}`,
+    })),
+  ];
+  const auth = createAuthService({ user: { findMany: async ({ where, take, orderBy, select }) => {
+    assert.deepEqual(orderBy, { usernameNormalized: "asc" });
+    assert.deepEqual(select, { username: true });
+    return users.filter(user => user.usernameNormalized >= where.usernameNormalized.gte &&
+      user.usernameNormalized < where.usernameNormalized.lt)
+      .sort((a, b) => a.usernameNormalized.localeCompare(b.usernameNormalized))
+      .slice(0, take).map(({ username }) => ({ username }));
+  } } });
+  assert.deepEqual(await auth.searchUsernames("A_"), [{ username: "A_One" }, { username: "A_Two" }]);
+  assert.equal((await auth.searchUsernames("B")).length, 10);
+  for (const invalid of ["", "%", "name with spaces", "x".repeat(25)]) {
+    await assert.rejects(auth.searchUsernames(invalid), { status: 400 });
+  }
+});
+
 test("completed drafts are counted once per mode and unlock separate milestones", async () => {
   const prisma = createMemoryPrisma();
   const auth = createAuthService(prisma);

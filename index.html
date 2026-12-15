@@ -88,6 +88,8 @@ let profileStatsLoaded=false;
 const knownAchievements=new Set(),achievementQueue=[];
 let achievementPopupActive=false;
 let partyPollTimer=null;
+let invitationPollTimer=null;
+let pendingInvitation=new URLSearchParams(location.search).get("invite");
 let partyAudioContext=null;
 let partyAudioResume=null;
 let topBarVisible=false;
@@ -231,10 +233,10 @@ function renderTopBar(){
  if(!bar||!topBarVisible||!username)return;
  bar.hidden=false;
  bar.innerHTML=`<div class="topbar-inner"><div class="topbar-brand"><img src="/assets/logo.png" alt=""><span>MAJORAZO</span></div><div class="topbar-grid">
- <div class="topbar-card card" aria-label="${profileStats.streak} day play streak"><span class="topbar-icon" aria-hidden="true">🔥</span><strong class="stat-value">${profileStats.streak}</strong></div>
+ <div class="topbar-card card" aria-label="${profileStats.streak} day play streak"><span class="topbar-icon app-icon app-icon-streak" aria-hidden="true"></span><strong class="stat-value">${profileStats.streak}</strong></div>
  <button class="topbar-card card" id="topbar-profile" type="button" aria-label="View profile for ${esc(username)}"><span class="topbar-flag">${flagForCountry(user.country)}</span><strong class="topbar-username">${esc(username)}</strong></button>
- <button class="topbar-card card" id="topbar-home" type="button" aria-label="${account?"Main menu":"Home - leagues"}"><span class="topbar-icon" aria-hidden="true">🏠</span></button>
- <button class="topbar-card card" id="topbar-achievements" type="button" aria-label="View achievements, ${profileStats.achievementCount} unlocked"><span class="topbar-icon" aria-hidden="true">🏆</span><strong class="stat-value">${profileStats.achievementCount}</strong></button>
+ <button class="topbar-card card" id="topbar-home" type="button" aria-label="${account?"Main menu":"Home - leagues"}"><span class="topbar-icon app-icon app-icon-home" aria-hidden="true"></span></button>
+ <button class="topbar-card card" id="topbar-achievements" type="button" aria-label="View achievements, ${profileStats.achievementCount} unlocked"><span class="topbar-icon app-icon app-icon-achievements" aria-hidden="true"></span><strong class="stat-value">${profileStats.achievementCount}</strong></button>
  </div></div><p id="topbar-status" class="mut" role="status" aria-live="polite"></p>`;
  $("#topbar-home").onclick=()=>{
   if(partyPollTimer)clearInterval(partyPollTimer);
@@ -505,10 +507,25 @@ const clubBadge=(team,size=24)=>{
  return emblem?`<img class="club-emblem" src="${esc(emblem)}" alt="" width="${size}" height="${size}">`:"";
 };
 const teamLabelHTML=(team,className="team-label",size=24)=>`<span class="${className}">${clubBadge(team,size)}<span>${esc(team.name)}</span></span>`;
+const legacyClubsByName=new Map();
+for(const [id,club] of Object.entries(clubEmblemMap.clubs)){
+ const matches=legacyClubsByName.get(club.clubName)||[];
+ matches.push({id,...club});legacyClubsByName.set(club.clubName,matches);
+}
+const recentGameTeamLabel=(team,leagueName)=>{
+ if(team.isManager)return`<span class="team-label table-team">${flagForCountry(team.country)}<span>${esc(team.name)}</span></span>`;
+ let id=team.clubId;
+ if(!id){
+  const matches=(legacyClubsByName.get(team.name)||[]).filter(club=>leagueName==="Champions League"||club.leagueName===leagueName);
+  const emblems=new Set(matches.map(club=>club.emblemPath));
+  if(emblems.size===1&&matches[0]?.emblemPath)id=matches[0].id;
+ }
+ return teamLabelHTML({id,name:team.name},"team-label table-team",22);
+};
 const draftRoundHeading=(round,club)=>{
  return`<h2 class="draft-round-heading">Round ${round}/11 · ${clubBadge(club,32)}<span>${esc(club.name)}</span></h2>`;
 };
-const draftPickHeading=club=>`<h3>Pick a player<span class="draft-pick-club"> from ${teamLabelHTML(club,"team-label draft-pick-team",20)}</span></h3>`;
+const draftPickHeading=club=>`<h3><span class="draft-pick-instruction">Pick a player</span><span class="draft-pick-club"><span class="draft-pick-from"> from </span>${teamLabelHTML(club,"team-label draft-pick-team",20)}</span></h3>`;
 const playerCache=new Map();
 async function apiGet(path,token){
  const headers={Accept:"application/json"};
@@ -563,13 +580,13 @@ function home(message=""){
    ${account?`
     <div class="dashboard-choice-grid">
      <button class="card dashboard-choice" id="start-draft" type="button">
-      <span class="dashboard-choice-icon" aria-hidden="true"><img src="./assets/draft-football.svg?v=1" alt=""></span>
+      <span class="dashboard-choice-icon app-icon app-icon-draft" aria-hidden="true"></span>
       <strong>DRAFT</strong>
       <span class="dashboard-choice-arrow" aria-hidden="true">›</span>
     
      </button>
      <button class="card dashboard-choice" id="open-recent-games" type="button">
-      <span class="dashboard-choice-icon" aria-hidden="true"><img src="./assets/rewinding-clock.svg?v=3" alt=""></span>
+      <span class="dashboard-choice-icon app-icon app-icon-recent" aria-hidden="true"></span>
       <strong>RECENT GAMES</strong>
       <span class="dashboard-choice-arrow" aria-hidden="true">›</span>
      
@@ -577,6 +594,13 @@ function home(message=""){
     </div>
     <div class="row dashboard-actions">
      <button class="ghost" id="logout" type="button">Log out</button>
+    </div>
+    <p class="mut" id="home-message" role="status">${esc(message)}</p>
+    <div id="party-invitations"></div>
+    <div class="invite-notification-settings">
+     <button class="ghost" id="enable-invite-notifications" type="button" disabled>Enable invite notifications</button>
+     <button class="ghost" id="disable-invite-notifications" type="button" disabled>Disable on this device</button>
+     <p class="mut" id="notification-status" role="status"></p>
     </div>
    `:`
     <div class="card auth-card">
@@ -669,7 +693,8 @@ function home(message=""){
    profileStats={streak:0,achievementCount:0,achievements:[]};
    user={...user,name:account.username,country:$("#co").value};
    save();S={mode:"solo"};home();
-  }catch(error){$("#msg").textContent=error.message;button.disabled=false}
+   if(pendingInvitation)await acceptPartyInvitation(pendingInvitation);
+  }catch(error){const status=$("#msg")||$("#home-message");if(status)status.textContent=error.message;button.disabled=false}
  };
  if($("#login"))$("#login").onclick=()=>submitAccount("login");
  if($("#register"))$("#register").onclick=()=>submitAccount("register");
@@ -680,37 +705,106 @@ function home(message=""){
    account=null;knownAchievements.clear();profileStatsLoaded=false;profileStats={streak:0,achievementCount:0,achievements:[]};savedDraftProgress=null;S={mode:"solo"};home("You are signed out.");
   }catch(error){$("#msg").textContent=error.message;button.disabled=false}
  };
- if(account)loadSavedDraftOffer();
+ if(invitationPollTimer){clearInterval(invitationPollTimer);invitationPollTimer=null}
+ if(account){
+  loadSavedDraftOffer();
+  void loadPartyInvitations();
+  void prepareInviteNotifications();
+  invitationPollTimer=setInterval(()=>{if($("#party-invitations"))void loadPartyInvitations();else{clearInterval(invitationPollTimer);invitationPollTimer=null}},15000);
+ }
+}
+async function loadPartyInvitations(){
+ const target=$("#party-invitations");
+ if(!target||!account)return;
+ try{
+  const invitations=await apiGet("/api/invitations");
+  if(!target.isConnected)return;
+  target.innerHTML=invitations.length?`<span class="eyebrow">PARTY INVITATIONS</span>${invitations.map(invite=>`<div class="card room-card"><span>${esc(invite.hostName)} invited you to room ${esc(invite.roomCode)}</span><button class="ghost" type="button" data-invitation="${esc(invite.id)}">Join</button></div>`).join("")}`:"";
+  target.querySelectorAll("[data-invitation]").forEach(button=>button.onclick=()=>{void acceptPartyInvitation(button.dataset.invitation)});
+ }catch(error){if(target.isConnected)target.textContent=`Could not load invitations: ${error.message}`}
+}
+async function acceptPartyInvitation(id){
+ if(!account){home("Sign in to accept your party invitation.");return}
+ const status=$("#home-message");
+ try{
+  DB.leagues=(await apiGet("/api/rooms/leagues")).filter(league=>league.clubCount>11);
+  const result=await apiPost(`/api/invitations/${encodeURIComponent(id)}/accept`,{country:user.country||account.country||"Other"});
+  if(pendingInvitation===id){
+   pendingInvitation=null;
+   const url=new URL(location.href);url.searchParams.delete("invite");history.replaceState(null,"",url);
+  }
+  S={mode:"party"};
+  await enterPartyRoom(result.room.code,result.token,result.room,true);
+ }catch(error){if(status)status.textContent=`Could not join the invited room: ${error.message}`}
+}
+async function prepareInviteNotifications(){
+ const enable=$("#enable-invite-notifications"),disable=$("#disable-invite-notifications"),status=$("#notification-status");
+ if(!enable||!disable||!status)return;
+ if(!("serviceWorker" in navigator)||!("PushManager" in window)||!("Notification" in window)){
+  status.textContent="Invite notifications are unavailable here. On iPhone or iPad, add Majorazo to your Home Screen and open it there.";
+  return;
+ }
+ try{
+  const [{publicKey},registration]=await Promise.all([apiGet("/api/push/key"),navigator.serviceWorker.ready]);
+  let subscription=await registration.pushManager.getSubscription();
+  const padding="=".repeat((4-publicKey.length%4)%4);
+  const key=Uint8Array.from(atob((publicKey+padding).replace(/-/g,"+").replace(/_/g,"/")),character=>character.charCodeAt(0));
+  if(!enable.isConnected)return;
+  enable.disabled=false;disable.disabled=!subscription;
+  enable.onclick=async()=>{
+   enable.disabled=true;
+   try{
+    subscription=subscription||await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key});
+    await apiPost("/api/push/subscribe",subscription.toJSON());
+    status.textContent="Invite notifications enabled on this device.";disable.disabled=false;
+   }catch(error){status.textContent=`Could not enable invite notifications: ${error.message}`}
+   finally{enable.disabled=false}
+  };
+  disable.onclick=async()=>{
+   disable.disabled=true;
+   try{
+    if(!subscription)throw new Error("No notification subscription exists on this device.");
+    const result=await apiPost("/api/push/unsubscribe",{endpoint:subscription.endpoint});
+    if(!result.removed)throw new Error("Notifications on this device belong to another account.");
+    if(!await subscription.unsubscribe())throw new Error("The browser could not unsubscribe this device.");
+    subscription=null;status.textContent="Invite notifications disabled on this device.";
+   }catch(error){status.textContent=`Could not disable invite notifications: ${error.message}`;disable.disabled=false}
+  };
+ }catch(error){if(status.isConnected)status.textContent=`Invite notifications are unavailable: ${error.message}`}
 }
 /* ---- Screen 2: leagues + solo/party filter ---- */
 let recentGameMode="solo";
 async function recentGamesPage(){
  if(partyPollTimer)clearInterval(partyPollTimer);
  partyPollTimer=null;
- topBarVisible=true;
- renderTopBar();
+ hideTopBar();
  loadProfileStats();
- app.innerHTML=`<div class="section-heading recent-games-heading"><div><span class="eyebrow">MATCH HISTORY</span><h2>Recent Games</h2></div><button class="ghost" id="recent-games-menu" type="button">Main menu</button></div><div class="tabs" aria-label="Recent game mode"><button id="recent-solo" type="button">Solo</button><button id="recent-party" type="button">Party</button></div><div id="recent-game-list" class="room-list"><p class="mut">Loading recent games…</p></div><p class="mut" id="recent-game-error" role="status"></p><div id="recent-game-detail" hidden></div>`;
- $("#recent-games-menu").onclick=()=>account?home():leagues();
+ app.innerHTML=`<div id="recent-games-list-view"><div class="selection-header"><button class="ghost page-back" id="recent-games-menu" type="button" aria-label="Back to main menu">&lt;</button><img class="league-logo" src="/assets/logo.png" alt="Majorazo"></div><div class="section-heading recent-games-heading"><div><span class="eyebrow">MATCH HISTORY</span><h2>Recent Games</h2></div></div><div class="tabs" aria-label="Recent game mode"><button id="recent-solo" type="button">Solo</button><button id="recent-party" type="button">Party</button></div><div id="recent-game-list" class="room-list"><p class="mut">Loading recent games…</p></div><p class="mut" id="recent-game-error" role="status"></p></div><div id="recent-game-detail" hidden></div>`;
+ $("#recent-games-menu").onclick=()=>home();
  for(const choice of ["solo","party"])$(`#recent-${choice}`).onclick=()=>{recentGameMode=choice;void refreshRecentGames()};
  void refreshRecentGames();
 }
 async function leagues(){
  if(partyPollTimer)clearInterval(partyPollTimer);
+ partyPollTimer=null;
  const mode=S.mode||"solo";
  S={mode};
- topBarVisible=true;
- renderTopBar();
+ hideTopBar();
  loadProfileStats();
- app.innerHTML=`<img class="league-logo" src="/assets/logo.png" alt="Majorazo"><div class="mode-heading"><h3>Select mode</h3></div>
+ app.innerHTML=`<div class="selection-header"><button class="ghost page-back" id="leagues-back" type="button" aria-label="Back to main menu">&lt;</button><img class="league-logo" src="/assets/logo.png" alt="Majorazo"></div><div class="mode-heading"><h3>Select mode</h3></div>
  <div class="row mode-controls">
  <button id="m1" class="${S.mode=="solo"?"on":"ghost"}">Solo</button><button id="m2" class="${S.mode=="party"?"on":"ghost"}">Party</button></div><div id="league-content"><p class="mut">Loading leagues…</p></div>`;
+ $("#leagues-back").onclick=()=>{if(partyPollTimer)clearInterval(partyPollTimer);partyPollTimer=null;home()};
  $("#m1").onclick=()=>{S.mode="solo";leagues()};$("#m2").onclick=()=>{S.mode="party";leagues()};
+ const target=$("#league-content");
  try{
-  DB.leagues=await apiGet(S.mode==="party"?"/api/rooms/leagues":"/api/leagues");
+  const leagues=await apiGet(mode==="party"?"/api/rooms/leagues":"/api/leagues");
+  if(!target.isConnected)return;
+  DB.leagues=leagues;
  }catch(error){
-  const message=S.mode==="party"?"Could not load leagues or rooms.":"Could not load leagues.";
-  $("#league-content").innerHTML=`<p class="mut">${message} Start the app with <code>npm run dev</code> and check the database API.</p>`;
+  if(!target.isConnected)return;
+  const message=mode==="party"?"Could not load leagues or rooms.":"Could not load leagues.";
+  target.innerHTML=`<p class="mut">${message} Start the app with <code>npm run dev</code> and check the database API.</p>`;
   console.error("Could not load leagues:",error);
   return;
  }
@@ -718,6 +812,7 @@ async function leagues(){
  if(S.mode==="party"){
   partyRoomsPage();
   await refreshPartyRooms();
+  if(!target.isConnected)return;
   partyPollTimer=setInterval(()=>refreshPartyRooms(),3000);
   return;
  }
@@ -761,8 +856,8 @@ async function leagues(){
    if(card.dataset.id===CHAMPIONS_LEAGUE_ID){
     document.querySelectorAll("#L .pick").forEach(item=>item.style.pointerEvents="none");
     $("#league-error").textContent="Loading Champions League clubs…";
-    try{S.league=await apiGet(`/api/competitions/${CHAMPIONS_LEAGUE_ID}`);rules(1)}
-    catch(error){$("#league-error").textContent=`Could not load Champions League clubs: ${error.message}`;document.querySelectorAll("#L .pick").forEach(item=>item.style.pointerEvents="")}
+    try{const competition=await apiGet(`/api/competitions/${CHAMPIONS_LEAGUE_ID}`);if(!target.isConnected)return;S.league=competition;rules(1)}
+    catch(error){if(!target.isConnected)return;$("#league-error").textContent=`Could not load Champions League clubs: ${error.message}`;document.querySelectorAll("#L .pick").forEach(item=>item.style.pointerEvents="")}
     return;
    }
    const league=DB.leagues.find(l=>l.id===card.dataset.id);
@@ -771,6 +866,7 @@ async function leagues(){
    $("#league-error").textContent=`Loading clubs for ${league.name}…`;
    try{
     const clubs=await apiGet(`/api/leagues/${encodeURIComponent(league.id)}/clubs`);
+    if(!target.isConnected)return;
     if(!clubs.length){
      $("#league-error").textContent="This league has no clubs with players.";
      document.querySelectorAll("#L .pick").forEach(item=>item.style.pointerEvents="");
@@ -780,6 +876,7 @@ async function leagues(){
     $("#league-error").textContent="";
     rules(1);
    }catch(error){
+    if(!target.isConnected)return;
     $("#league-error").textContent=`Could not load clubs: ${error.message}`;
     document.querySelectorAll("#L .pick").forEach(item=>item.style.pointerEvents="");
    }
@@ -792,7 +889,7 @@ async function leagues(){
 /* ---- Shared party rooms ---- */
 function partyRoomsPage(){
  const saved=readPartySession();
- $("#league-content").innerHTML=`${saved?`<div class="row"><button class="ghost" id="resume-room">Resume room ${esc(saved.code)}</button></div>`:""}<div class="row"><button id="create-room">Create room</button></div><h2>Party Rooms</h2><div id="room-list" class="room-list"><p class="mut">Loading rooms…</p></div><p class="mut" id="party-error" role="status"></p>`;
+ $("#league-content").innerHTML=`${saved?`<div class="row"><button class="ghost" id="resume-room">Resume room ${esc(saved.code)}</button></div>`:""}<div class="room-page-heading party-rooms-heading"><h2>Party Rooms</h2><button id="create-room">Create room</button></div><div id="room-list" class="room-list"><p class="mut">Loading rooms…</p></div><p class="mut" id="party-error" role="status"></p>`;
  if($("#resume-room"))$("#resume-room").onclick=resumeSavedPartyRoom;
  $("#create-room").onclick=showCreateRoom;
 }
@@ -801,8 +898,8 @@ async function refreshPartyRooms(){
  if(!target||S.mode!=="party")return;
  try{
   const rooms=await apiGet("/api/rooms");
-  if(!$("#room-list"))return;
-  $("#room-list").innerHTML=rooms.length?rooms.map(room=>`<div class="card room-card"><div><b>${room.locked?"🔒 ":""}${esc(room.code)}</b><span class="mut"> · ${esc(room.leagueMode==="host"?"Host picks league":room.leagueMode==="vote"?"Member vote":"Anarchy")} · ${room.memberCount}/${room.maxMembers}</span><div class="mut room-host">${flagForCountry(room.hostCountry)} ${esc(room.hostName)}</div></div><button class="ghost" data-room="${esc(room.code)}" ${room.memberCount>=room.maxMembers?"disabled":""}>Join</button></div>`).join(""):"<p class=\"mut\">No open rooms right now. Create one to get started.</p>";
+  if(!target.isConnected)return;
+  target.innerHTML=rooms.length?rooms.map(room=>`<div class="card room-card"><div><b>${room.locked?"🔒 ":""}${esc(room.code)}</b><span class="mut"> · ${esc(room.leagueMode==="host"?"Host picks league":room.leagueMode==="vote"?"Member vote":"Anarchy")} · ${room.memberCount}/${room.maxMembers}</span><div class="mut room-host">${flagForCountry(room.hostCountry)} ${esc(room.hostName)}</div></div><button class="ghost" data-room="${esc(room.code)}" ${room.memberCount>=room.maxMembers?"disabled":""}>Join</button></div>`).join(""):"<p class=\"mut\">No open rooms right now. Create one to get started.</p>";
   document.querySelectorAll("[data-room]").forEach(button=>button.onclick=()=>{
    const room=rooms.find(item=>item.code===button.dataset.room);
    if(!room)return;
@@ -814,6 +911,7 @@ async function refreshPartyRooms(){
   const error=$("#party-error");
   if(error)error.textContent="";
  }catch(error){
+  if(!target.isConnected)return;
   const status=$("#party-error");
   if(status)status.textContent=`Could not load rooms: ${error.message}`;
  }
@@ -848,16 +946,16 @@ async function refreshRecentGames(){
 async function showRecentGame(id,mode){
  const content=$("#recent-game-detail");
  if(!content)return;
- $("#recent-game-list").hidden=true;
- $("#recent-game-error").hidden=true;
+ $("#recent-games-list-view").hidden=true;
  content.hidden=false;
- content.innerHTML='<h2>Recent Game</h2><p class="mut">Loading game details…</p>';
+ content.innerHTML='<button class="ghost page-back" id="recent-games-back" type="button" aria-label="Back to Recent Games">&lt;</button><h2>Recent Game</h2><p class="mut">Loading game details…</p>';
+ $("#recent-games-back").onclick=recentGamesPage;
  try{
   const game=await apiGet(`/api/${mode}-games/${encodeURIComponent(id)}`);
   if(content.isConnected)renderRecentGame(game,mode);
  }catch(error){
   if(!content.isConnected)return;
-  content.innerHTML=`<button class="ghost" id="recent-games-back" type="button">Back to Recent Games</button><h2>Could not load game</h2><p class="mut" role="status">${esc(error.message)}</p>`;
+  content.innerHTML=`<button class="ghost page-back" id="recent-games-back" type="button" aria-label="Back to Recent Games">&lt;</button><h2>Could not load game</h2><p class="mut" role="status">${esc(error.message)}</p>`;
   $("#recent-games-back").onclick=recentGamesPage;
  }
 }
@@ -882,9 +980,9 @@ function renderRecentGame(game,mode){
  const draw=()=>{
   const selectedManager=Number(tab);
   const team=Number.isInteger(selectedManager)?game.userTeams[selectedManager]:null;
-  const table=`<h2>${game.leagueName==="Champions League"?"Final competition ranking":"Final table"}</h2><div class="card"><table><tr><th>#</th><th>Club</th><th>P</th><th>W</th><th>D</th><th>L</th><th>GD</th><th>Pts</th></tr>${game.standings.map((item,index)=>`<tr class="${item.isManager?"me":""}"><td>${index+1}</td><td>${item.isManager?`${flagForCountry(item.country)} `:""}${esc(item.name)}</td><td>${item.played}</td><td>${item.wins}</td><td>${item.draws}</td><td>${item.losses}</td><td>${item.goalsFor-item.goalsAgainst}</td><td><b>${item.points}</b></td></tr>`).join("")}</table></div>`;
+  const table=`<h2>${game.leagueName==="Champions League"?"Final competition ranking":"Final table"}</h2><div class="card"><table><tr><th>#</th><th>Club</th><th>P</th><th>W</th><th>D</th><th>L</th><th>GD</th><th>Pts</th></tr>${game.standings.map((item,index)=>`<tr class="${item.isManager?"me":""}"><td>${index+1}</td><td>${recentGameTeamLabel(item,game.leagueName)}</td><td>${item.played}</td><td>${item.wins}</td><td>${item.draws}</td><td>${item.losses}</td><td>${item.goalsFor-item.goalsAgainst}</td><td><b>${item.points}</b></td></tr>`).join("")}</table></div>`;
   const tabs=`<div class="tabs"><button class="${tab==="table"?"on":"ghost"}" data-recent-tab="table" type="button">Table</button>${game.userTeams.map((manager,index)=>`<button class="${tab===String(index)?"on":"ghost"}" data-recent-tab="${index}" type="button">${esc(manager.name)}’s XI</button>`).join("")}</div>`;
-  $("#recent-game-detail").innerHTML=`<button class="ghost" id="recent-games-back" type="button">Back to Recent Games</button><h1>${esc(game.leagueName)}</h1><p class="mut">${esc(game.season||"Season unavailable")} · ${esc(game.formation)}${mode==="party"?` · Room ${esc(game.roomCode)}`:""} · Completed ${esc(new Date(game.completedAt).toLocaleString())}</p>${tabs}<div id="recent-game-view">${team?`<h2>${esc(team.name)} · ${esc(game.formation)} · rating ${team.rating.toFixed(1)}</h2><div class="draft-board">${pitchHTML(recentGameTeam(team,game.formation))}${recentGamePickFeed(team)}</div>`:table}</div>`;
+  $("#recent-game-detail").innerHTML=`<button class="ghost page-back" id="recent-games-back" type="button" aria-label="Back to Recent Games">&lt;</button><h1>${esc(game.leagueName)}</h1><p class="mut">${esc(game.season||"Season unavailable")} · ${esc(game.formation)}${mode==="party"?` · Room ${esc(game.roomCode)}`:""} · Completed ${esc(new Date(game.completedAt).toLocaleString())}</p>${tabs}<div id="recent-game-view">${team?`<h2>${esc(team.name)} · ${esc(game.formation)} · rating ${team.rating.toFixed(1)}</h2><div class="draft-board">${pitchHTML(recentGameTeam(team,game.formation))}${recentGamePickFeed(team)}</div>`:table}</div>`;
   $("#recent-games-back").onclick=recentGamesPage;
   document.querySelectorAll("[data-recent-tab]").forEach(button=>button.onclick=()=>{tab=button.dataset.recentTab;draw()});
  };
@@ -920,7 +1018,7 @@ function renderRecentChampionsGame(game,mode){
    :!hasHistory?'<p class="mut">Match scores were not saved for this game.</p>'
    :tab==="league"?`${leaguePhaseTable()}${phaseMatches.length?groupedMatches(phaseMatches):'<p class="mut">No manager matches in the league phase.</p>'}`
    :phaseMatches.length?groupedMatches(phaseMatches):'<p class="mut">No manager matches in this stage.</p>';
-  $("#recent-game-detail").innerHTML=`<button class="ghost" id="recent-games-back" type="button">Back to Recent Games</button><h1>${esc(game.leagueName)}</h1><p class="mut">${esc(game.season||"Season unavailable")} · ${esc(game.formation)}${mode==="party"?` · Room ${esc(game.roomCode)}`:""} · Completed ${esc(new Date(game.completedAt).toLocaleString())}</p><div class="tabs">${tabs.map(([id,text])=>`<button class="${tab===id?"on":"ghost"}" data-recent-tab="${id}" aria-pressed="${tab===id}" type="button">${text}</button>`).join("")}</div><div id="recent-game-view">${content}</div>`;
+  $("#recent-game-detail").innerHTML=`<button class="ghost page-back" id="recent-games-back" type="button" aria-label="Back to Recent Games">&lt;</button><h1>${esc(game.leagueName)}</h1><p class="mut">${esc(game.season||"Season unavailable")} · ${esc(game.formation)}${mode==="party"?` · Room ${esc(game.roomCode)}`:""} · Completed ${esc(new Date(game.completedAt).toLocaleString())}</p><div class="tabs">${tabs.map(([id,text])=>`<button class="${tab===id?"on":"ghost"}" data-recent-tab="${id}" aria-pressed="${tab===id}" type="button">${text}</button>`).join("")}</div><div id="recent-game-view">${content}</div>`;
   $("#recent-games-back").onclick=recentGamesPage;
   document.querySelectorAll("[data-recent-tab]").forEach(button=>button.onclick=()=>{tab=button.dataset.recentTab;draw()});
   const manager=$("#recent-manager");if(manager)manager.onchange=()=>{managerIndex=Number(manager.value);draw()};
@@ -967,8 +1065,8 @@ async function enterPartyRoom(code,token,room,joinedExisting=false){
  if(partyPollTimer)clearInterval(partyPollTimer);
  const persistenceWarning=savePartySession(code,token);
  S.partyCode=code;S.partyToken=token;S.partyRevision=0;S.partyRoom=null;S.partyRefreshing=false;S.partyCompletionStarted=false;S.partyRenderFailed=false;S.partyFormationSpinPending=false;S.partyFormationAnimating=false;S.partySeenFormationSpinId=null;S.pendingPartyDraftRoom=null;S.partySelectedPlayerId=null;S.partyPickSubmitting=false;S.activityDraftRecorded=false;
- topBarVisible=true;
- renderTopBar();loadProfileStats();
+ hideTopBar();
+ loadProfileStats();
  await applyPartyRoom(room);
  if(joinedExisting)playPartySound("join");
  if(persistenceWarning&&$("#party-error"))$("#party-error").textContent=persistenceWarning;
@@ -992,7 +1090,8 @@ async function restoreAccountSession(){
 }
 async function showHomeFromSession(){
  const message=await restoreAccountSession();
- home(message);
+ home(message||(!account&&pendingInvitation?"Sign in to accept your party invitation.":""));
+ if(account&&pendingInvitation)await acceptPartyInvitation(pendingInvitation);
 }
 async function loadSavedDraftOffer(){
  const container=$("#saved-draft");
@@ -1031,8 +1130,8 @@ async function resumeSavedPartyRoom(){
  await restoreAccountSession();
  if(partyPollTimer)clearInterval(partyPollTimer);
  S={mode:"party",partyCode:saved.code,partyToken:saved.token,partyRevision:0,partyRoom:null,partyRefreshing:false,partyCompletionStarted:false,partyRenderFailed:false,partyFormationSpinPending:false,partyFormationAnimating:false,partySeenFormationSpinId:null,pendingPartyDraftRoom:null,partySelectedPlayerId:null,partyPickSubmitting:false,activityDraftRecorded:false};
- topBarVisible=true;
- renderTopBar();loadProfileStats();
+ hideTopBar();
+ loadProfileStats();
  app.innerHTML=`<h2>Reconnecting to room ${esc(saved.code)}</h2><p class="mut">Restoring your session…</p>`;
  try{
   DB.leagues=await apiGet("/api/rooms/leagues");
@@ -1076,7 +1175,9 @@ async function refreshPartyRoom(){
 }
 async function applyPartyRoom(room){
  if(S.partyRoom&&room.revision<S.partyRevision)return;
+ const state=S;
  const previousRoom=S.partyRoom;
+ const spinAnarchyLeague=previousRoom?.stage==="lobby"&&room.stage==="rules"&&room.leagueMode==="anarchy";
  const knownMembers=previousRoom?(S.partyKnownMemberIds||new Set(previousRoom.members.map(member=>member.id))):new Set(room.members.map(member=>member.id));
  if(previousRoom?.stage==="lobby"&&room.members.some(member=>!knownMembers.has(member.id)))playPartySound("join");
  room.members.forEach(member=>knownMembers.add(member.id));
@@ -1088,7 +1189,21 @@ async function applyPartyRoom(room){
  }
  if(room.stage!=="draft")S.partyTurnSoundKey=null;
  const status=$("#party-error");if(status)status.textContent="";
+ if(room.stage!=="rules")S.partyLeagueAnimation=null;
+ else if(S.partyLeagueAnimation)return;
  try{
+  if(spinAnarchyLeague){
+   const animation={};
+   let currentAnimation=false;
+   S.partyLeagueAnimation=animation;
+   try{await spinPartyLeague(room)}
+   finally{
+    currentAnimation=state.partyLeagueAnimation===animation;
+    if(currentAnimation)state.partyLeagueAnimation=null;
+   }
+   if(S!==state||!currentAnimation||S.partyRoom?.stage!=="rules")return;
+   room=S.partyRoom;
+  }
   await renderPartyStage(room);
   S.partyRenderFailed=false;
  }catch(error){
@@ -1099,9 +1214,83 @@ async function applyPartyRoom(room){
 function partyRoomAction(action,body={}){
  return apiPost(`/api/rooms/${encodeURIComponent(S.partyCode)}/${action}`,body,S.partyToken);
 }
+async function spinPartyLeague(room){
+ const options=[...DB.leagues];
+ if(room.selectedLeague&&!options.some(league=>league.id===room.selectedLeague.id))options.push(room.selectedLeague);
+ const selectedIndex=options.findIndex(league=>league.id===room.selectedLeague?.id);
+ if(selectedIndex<0)throw new Error("The selected league is missing from the available leagues.");
+ const rowHeight=64,startIndex=options.length*3-1,endIndex=options.length+selectedIndex;
+ const items=Array.from({length:3},()=>options).flat();
+ app.innerHTML=`<section class="party-league-spin-screen"><span class="eyebrow">ANARCHY</span><h2>Choosing league</h2><p class="mut" role="status">Randomly selecting from all available leagues…</p><div class="party-league-spinner-window" role="list" aria-label="Available leagues"><div class="party-league-spinner-track" id="party-league-spin-track">${items.map(league=>`<div class="party-league-spinner-item" role="listitem"><span class="party-league-spinner-flag">${flagForLeague(league)}</span><strong>${esc(league.name)}</strong><span class="party-league-spinner-season">${esc(league.season||"Season unavailable")}</span></div>`).join("")}</div></div><p class="mut" id="party-error" role="status"></p></section>`;
+ const track=$("#party-league-spin-track");
+ track.style.transform=`translateY(-${startIndex*rowHeight}px)`;
+ const endTransform=`translateY(-${endIndex*rowHeight}px)`;
+ if(globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches){track.style.transform=endTransform;return}
+ await new Promise(resolve=>requestAnimationFrame(resolve));
+ await new Promise(resolve=>requestAnimationFrame(resolve));
+ track.style.transition="transform 3s cubic-bezier(.12,.7,.1,1)";
+ track.style.transform=endTransform;
+ await new Promise(resolve=>setTimeout(resolve,3000));
+}
 function renderPartyWaiting(room,message){
  app.innerHTML=`<h2>Room ${esc(room.code)}</h2>${partySoundButtonHTML()}<p class="mut">${message}</p><div class="card">${room.members.map(member=>`<div class="pl">${flagForCountry(member.country)} <span>${esc(member.name)}${member.isHost?" · host":""}</span><span class="mut">${member.id===room.memberId?"you":"ready"}</span></div>`).join("")}</div><p class="mut" id="party-error" role="status"></p>`;
  wirePartySoundButton();
+}
+function wirePartyInviteSearch(room){
+ const input=$("#party-invite-username"),list=$("#party-invite-options"),status=$("#party-invite-status");
+ let timer=null,version=0,options=[],active=-1;
+ const close=()=>{
+  version++;clearTimeout(timer);options=[];active=-1;list.hidden=true;
+  input.setAttribute("aria-expanded","false");input.removeAttribute("aria-activedescendant");
+ };
+ const select=index=>{
+  if(!options[index])return;
+  input.value=options[index].username;status.textContent="";close();
+ };
+ const search=()=>{
+  close();status.textContent="";
+  const query=input.value.trim();
+  if(!query)return;
+  if(!/^[A-Za-z0-9_-]{1,24}$/.test(query)){
+   status.textContent="Use letters, numbers, underscores, or hyphens.";return;
+  }
+  const current=version;
+  timer=setTimeout(async()=>{
+   try{
+    const matches=await apiGet(`/api/rooms/${encodeURIComponent(room.code)}/invite-users?q=${encodeURIComponent(query)}`,S.partyToken);
+    if(!input.isConnected||version!==current)return;
+    if(!Array.isArray(matches)||matches.some(item=>typeof item.username!=="string"))throw new Error("Invalid username suggestions.");
+    options=matches;
+    list.innerHTML=options.map((item,index)=>`<div class="country-option" role="option" id="party-invite-option-${index}" data-invite-index="${index}" aria-selected="false">${esc(item.username)}</div>`).join("");
+    list.hidden=!options.length;
+    input.setAttribute("aria-expanded",String(!list.hidden));
+    if(!options.length)status.textContent="No matching users.";
+   }catch(error){
+    if(input.isConnected&&version===current)status.textContent=`Could not load usernames: ${error.message}`;
+   }
+  },150);
+ };
+ input.oninput=search;
+ input.onfocus=()=>{if(input.value.trim())search()};
+ input.onblur=close;
+ input.onkeydown=event=>{
+  if(event.key==="Escape"&&!list.hidden){event.preventDefault();close();return}
+  if(list.hidden)return;
+  if(event.key==="Enter"&&active>=0){event.preventDefault();select(active);return}
+  if(event.key==="ArrowDown"||event.key==="ArrowUp"){
+   event.preventDefault();
+   active=active<0?(event.key==="ArrowDown"?0:options.length-1):(active+(event.key==="ArrowDown"?1:-1)+options.length)%options.length;
+   list.querySelectorAll('[role="option"]').forEach((option,index)=>option.setAttribute("aria-selected",String(index===active)));
+   input.setAttribute("aria-activedescendant",`party-invite-option-${active}`);
+   list.querySelector(`#party-invite-option-${active}`)?.scrollIntoView({block:"nearest"});
+  }
+ };
+ list.onpointerdown=event=>{
+  const option=event.target.closest("[data-invite-index]");
+  if(!option||!list.contains(option))return;
+  event.preventDefault();select(Number(option.dataset.inviteIndex));input.focus();
+ };
+ return close;
 }
 function renderPartyLobby(room){
  const host=room.members.find(member=>member.id===room.memberId)?.isHost;
@@ -1114,14 +1303,30 @@ function renderPartyLobby(room){
  const canStart=room.leagueMode==="host"?!!room.selectedLeague:room.leagueMode==="vote"?membersVoted===room.members.length:true;
  const modeText=room.leagueMode==="host"?"The host chooses the league.":room.leagueMode==="vote"?"Everyone submits one choice; the host can start after all members have voted.":"A league is randomized from all available leagues when the host starts.";
  const soundButton=partySoundButtonHTML();
+ const inviteDraft=$("#party-invite-username")?.value||"";
  app.innerHTML=`<div class="room-page-heading party-lobby-heading"><h2>Party lobby</h2><button class="ghost" id="leave-room">LEAVE</button></div>${soundButton?`<div class="party-lobby-sound">${soundButton}</div>`:""}<p class="mut">Room <b>${esc(room.code)}</b> · ${room.locked?"🔒 Private":"Open"} · ${esc(modeText)}</p>
  ${room.members.map(member=>`<div class="pl">${flagForCountry(member.country)} <span>${esc(member.name)}${member.isHost?" · host":""}</span><span class="mut">${member.id===room.memberId?"you":"joined"}</span></div>`).join("")}
+ ${host?`<form id="party-invite-form" class="party-invite-form"><label class="eyebrow" for="party-invite-username">INVITE USER</label><div class="row"><div class="party-invite-input-wrap"><input id="party-invite-username" maxlength="24" autocomplete="off" placeholder="Username" value="${esc(inviteDraft)}" role="combobox" aria-autocomplete="list" aria-controls="party-invite-options" aria-expanded="false" required><div class="country-menu" id="party-invite-options" role="listbox" aria-label="Matching usernames" hidden></div></div><button type="submit">Invite</button></div><p class="mut" id="party-invite-status" role="status"></p></form>`:""}
  ${room.leagueMode==="host"?`<span class="eyebrow">SELECTED LEAGUE</span><div class="card">${room.selectedLeague?`${flagForLeague(room.selectedLeague)} ${esc(room.selectedLeague.name)} · ${esc(room.selectedLeague.season||"")}`:host?"Not selected":"Waiting for the host to choose a league."}</div>`:""}
  ${room.leagueMode==="host"&&host?`<div class="card"><label for="host-league">Choose league</label><select id="host-league"><option value="">Select a league</option>${DB.leagues.map(league=>`<option value="${esc(league.id)}">${esc(league.name)} · ${esc(league.season||"Season unavailable")}</option>`).join("")}</select><button id="save-host-league">Set league</button></div>`:""}
  ${room.leagueMode==="vote"?`<div class="card"><p>${membersVoted}/${room.members.length} members have chosen.</p><label for="vote-league">Your league choice</label><select id="vote-league"><option value="">Select a league</option>${DB.leagues.map(league=>`<option value="${esc(league.id)}">${esc(league.name)} · ${esc(league.season||"Season unavailable")}</option>`).join("")}</select><button id="submit-vote">Submit choice</button><div class="mut">${room.members.map(member=>`${flagForCountry(member.country)} ${esc(member.name)}: ${member.choiceLeagueId?"chosen":"not chosen"}`).join(" · ")}</div></div>`:""}
  ${room.selectedLeague?.id===CHAMPIONS_LEAGUE_ID?`<label class="eyebrow" for="champions-difficulty">DRAFT POOL</label><div class="card"><select id="champions-difficulty" ${host?"":"disabled"}>${championsDifficultyHTML(room.championsDifficulty||"all")}</select></div>`:""}
  <p class="mut" id="party-error" role="status"></p>${host?`<button id="start-room" ${canStart?"":"disabled"}>Start session</button>`:"<p class=\"mut\">Waiting for the host to start the session.</p>"}`;
  wirePartySoundButton();
+ const closeInviteSearch=host?wirePartyInviteSearch(room):null;
+ if($("#party-invite-form"))$("#party-invite-form").onsubmit=async event=>{
+  event.preventDefault();
+  closeInviteSearch();
+  const form=event.currentTarget,button=form.querySelector('button[type="submit"]'),status=$("#party-invite-status");
+  button.disabled=true;
+  try{
+   const result=await apiPost(`/api/rooms/${encodeURIComponent(room.code)}/invite`,{username:$("#party-invite-username").value.trim()},S.partyToken);
+   if(!form.isConnected)return;
+   status.textContent=result.delivered?"Invitation sent; notification queued.":"Invitation sent. The user can find it on their home screen.";
+   $("#party-invite-username").value="";
+  }catch(error){if(form.isConnected)status.textContent=error.message}
+  finally{if(form.isConnected)button.disabled=false}
+ };
  if($("#host-league"))$("#host-league").value=hostLeague;
  if($("#vote-league"))$("#vote-league").value=voteLeague;
  $("#leave-room").onclick=async()=>{
@@ -1144,7 +1349,7 @@ function renderPartyLobby(room){
  if($("#start-room"))$("#start-room").onclick=async()=>{
   $("#start-room").disabled=true;
   try{await applyPartyRoom(await partyRoomAction("start"))}
-  catch(error){$("#party-error").textContent=error.message;$("#start-room").disabled=false}
+  catch(error){const status=$("#party-error");if(status)status.textContent=error.message;const button=$("#start-room");if(button)button.disabled=false}
  };
 }
 async function loadPartyLeague(room){
@@ -1298,7 +1503,7 @@ async function renderPartyDraft(room){
  if(!selectedPlayer)S.partySelectedPlayerId=null;
  const selectedOutOfPosition=Boolean(selectedPlayer&&outOfPositionMode);
  const pickOrder=room.draftRule===2?`Pick order: ${room.turnOrder.map(id=>room.members.find(member=>member.id===id)?.name||"Manager").join(" → ")}`:message;
- app.innerHTML=`<div class="draft-header">${partySoundButtonHTML()}<span class="eyebrow">PARTY DRAFT · ${esc(S.form)}</span>${draftRoundHeading(room.round,club)}<p class="mut">${esc(pickOrder)} · ${esc(room.selectedLeague.name)}</p></div><div class="draft-layout party-draft-layout"><div class="draft-pitch-area">${pitchHTML(myTeam,selectedPlayer,selectedOutOfPosition)}</div><section class="draft-pool card">${room.draftRule===2?`<p class="turn-message"><b>${esc(pickingMember?.name||"A manager")} is picking a player.</b></p>`:""}<div class="draft-pool-heading"><div><span class="eyebrow">YOUR NEXT PICK</span>${draftPickHeading(club)}</div><span class="mut">${list.length} available</span></div><p class="mut" id="slot-prompt" role="status">${myTurn?(selectedPlayer?`Choose a highlighted position for ${esc(selectedPlayer.name)}${selectedOutOfPosition?"; the accepted penalty is -10 rating":""}.`:"Select a player to highlight eligible positions."):"Only the manager whose turn it is can choose a position."}</p><button class="ghost" id="cancel-slot-selection" ${selectedPlayer?"":"hidden"}>Cancel selection</button><div id="pl">${list.map(player=>`<div class="pl player-option ${myTurn?"ok":"waiting-player"} ${player.id===selectedPlayer?.id?"selected-player":""} ${outOfPositionMode?"out-of-position-option":""}" data-player="${esc(player.id)}"${myTurn?"":" aria-disabled=\"true\""}><span class="player-flag">${flagForPlayer(player)}</span><span class="player-name">${esc(player.name)}</span><span class="player-positions">${esc(positionCodes(player.position).join(" / ")||"POS")}</span>${outOfPositionMode?'<span class="out-of-position-label">-10 if accepted</span>':""}<b class="player-rating">${player.overallRating}</b></div>`).join("")||(outOfPositionMode?"<p>No unused players can fill the remaining positions.</p>":"<p>No available players match your open positions in this club.</p>")}</div></section>${partyPickFeed(room)}</div><p class="mut" id="party-error" role="status"></p>${partyDraftLeaveButtonHTML()}`;
+ app.innerHTML=`<div class="draft-header">${partySoundButtonHTML()}<span class="eyebrow">PARTY DRAFT · ${esc(S.form)}</span>${draftRoundHeading(room.round,club)}<p class="mut">${esc(pickOrder)} · ${esc(room.selectedLeague.name)}</p></div><div class="draft-layout party-draft-layout"><div class="draft-pitch-area">${pitchHTML(myTeam,selectedPlayer,selectedOutOfPosition)}</div><div class="draft-pool-area card"><section class="draft-pool card">${room.draftRule===2?`<p class="turn-message"><b>${esc(pickingMember?.name||"A manager")} is picking a player.</b></p>`:""}<div class="draft-pool-heading"><div><span class="eyebrow">YOUR NEXT PICK FROM</span>${draftPickHeading(club)}</div><span class="mut draft-pool-available">${list.length} available</span></div><p class="mut" id="turn-prompt" role="status">${myTurn?"":"Only the manager whose turn it is can choose a position."}</p></section><div id="pl">${list.map(player=>`<div class="pl player-option ${myTurn?"ok":"waiting-player"} ${player.id===selectedPlayer?.id?"selected-player":""} ${outOfPositionMode?"out-of-position-option":""}" data-player="${esc(player.id)}"${myTurn?"":" aria-disabled=\"true\""}><span class="player-flag">${flagForPlayer(player)}</span><span class="player-name">${esc(player.name)}</span><span class="player-positions">${esc(positionCodes(player.position).join(" / ")||"POS")}</span>${outOfPositionMode?'<span class="out-of-position-label">-10 if accepted</span>':""}<b class="player-rating">${player.overallRating}</b></div>`).join("")||(outOfPositionMode?"<p>No unused players can fill the remaining positions.</p>":"<p>No available players match your open positions in this club.</p>")}</div></div>${partyPickFeed(room)}</div><p class="mut" id="party-error" role="status"></p>${partyDraftLeaveButtonHTML()}`;
  wirePartySoundButton();
  wirePartyDraftLeaveButton();
  $("#pick-chat-list").scrollTop=$("#pick-chat-list").scrollHeight;
@@ -1310,7 +1515,7 @@ async function renderPartyDraft(room){
    if(S.partyPickSubmitting)return;
    S.partySelectedPlayerId=null;
    document.querySelectorAll("#pl [data-player]").forEach(item=>item.classList.remove("selected-player"));
-   showSlotSelection(myTeam,null,null,clearSelection);
+   showSlotSelection(myTeam,null,null);
   };
   const submitPick=async(player,slotIndex,outOfPosition)=>{
    if(S.partyPickSubmitting)return;
@@ -1332,16 +1537,17 @@ async function renderPartyDraft(room){
    if(outOfPositionMode&&!confirmOutOfPosition(player,myTeam))return;
    S.partySelectedPlayerId=player.id;
    document.querySelectorAll("#pl [data-player]").forEach(item=>item.classList.toggle("selected-player",item.dataset.player===player.id));
-   showSlotSelection(myTeam,player,slotIndex=>submitPick(player,slotIndex,outOfPositionMode),clearSelection,outOfPositionMode);
+   showSlotSelection(myTeam,player,slotIndex=>submitPick(player,slotIndex,outOfPositionMode),outOfPositionMode);
   });
-  if(selectedPlayer)showSlotSelection(myTeam,selectedPlayer,slotIndex=>submitPick(selectedPlayer,slotIndex,selectedOutOfPosition),clearSelection,selectedOutOfPosition);
+  if(selectedPlayer)showSlotSelection(myTeam,selectedPlayer,slotIndex=>submitPick(selectedPlayer,slotIndex,selectedOutOfPosition),selectedOutOfPosition);
  }
 }
 /* ---- Rules ---- */
 function rules(solo){
+ hideTopBar();
  if(solo)S.humans=[{name:user.name,country:user.country,you:1}];
  const champions=solo&&S.league&&S.league.id===CHAMPIONS_LEAGUE_ID;
- app.innerHTML=`<button class="ghost" id="rules-back" type="button">BACK</button><h2>Draft rules</h2>${S.partyRoom?.selectedLeague?`<p class="mut">League: ${flagForLeague(S.partyRoom.selectedLeague)} ${esc(S.partyRoom.selectedLeague.name)} · ${esc(S.partyRoom.selectedLeague.season||"")}</p>`:""}${champions?`<div class="card"><label for="champions-difficulty">Champions League draft pool</label><select id="champions-difficulty">${championsDifficultyHTML(S.championsDifficulty||"all")}</select><p class="mut">ct third qualifying round entrants; league phase includes only direct entrants.</p></div>`:""}<div class="card pick" data-r="1"><h3>${solo?"":"1 · "}Random clubs</h3><p>${solo?"Each of your picks comes from a random club.":"Each of your picks comes from your own random club. Draft independently without waiting for other managers."}</p></div>There are no dire
+ app.innerHTML=`<button class="ghost page-back" id="rules-back" type="button" aria-label="${solo?"Back to league selection":"Back to party lobby"}">&lt;</button><h2>Draft rules</h2>${S.partyRoom?.selectedLeague?`<p class="mut">League: ${flagForLeague(S.partyRoom.selectedLeague)} ${esc(S.partyRoom.selectedLeague.name)} · ${esc(S.partyRoom.selectedLeague.season||"")}</p>`:""}${champions?`<div class="card"><label for="champions-difficulty">Champions League draft pool</label><select id="champions-difficulty">${championsDifficultyHTML(S.championsDifficulty||"all")}</select></div><button id="start-session" type="button">Start session</button>`:`<div class="card pick" data-r="1"><h3>${solo?"":"1 · "}Random clubs</h3><p>${solo?"Each of your picks comes from a random club.":"Each of your picks comes from your own random club. Draft independently without waiting for other managers."}</p></div>`}
  ${solo?"":`<div class="card pick" data-r="2"><h3>2 · Shared club, random order</h3><p>Everyone gets the same random club each round, in a random pick order. Once a player is taken, he’s gone.</p></div>`}<p class="mut" id="party-error" role="status"></p>`;
  $("#rules-back").onclick=async()=>{
  if(!S.partyCode){leagues();return}
@@ -1350,15 +1556,17 @@ function rules(solo){
  try{await applyPartyRoom(await partyRoomAction("return-to-lobby"))}
  catch(error){$("#party-error").textContent=error.message;button.disabled=false}
  };
- document.querySelectorAll(".pick").forEach(e=>e.onclick=async()=>{
-  S.rule=+e.dataset.r;
+ const chooseRule=async rule=>{
+  S.rule=rule;
   if(champions)S.championsDifficulty=$("#champions-difficulty").value;
   if(S.partyCode){
    document.querySelectorAll(".pick").forEach(item=>item.style.pointerEvents="none");
    try{await applyPartyRoom(await partyRoomAction("rule",{rule:S.rule}))}
    catch(error){$("#party-error").textContent=error.message;document.querySelectorAll(".pick").forEach(item=>item.style.pointerEvents="")}
   }else formation();
- });
+ };
+ if(champions)$("#start-session").onclick=()=>chooseRule(1);
+ else document.querySelectorAll(".pick").forEach(e=>e.onclick=()=>chooseRule(+e.dataset.r));
 }
 /* ---- Formation carousel ---- */
 function formation(selectedFormation,isPartyHost,spinId){
@@ -1406,15 +1614,11 @@ function place(t,pl,slotIndex,ratingPenalty=0){
 function pitchHTML(t,selectingPlayer=null,outOfPosition=false){
  const choices=selectingPlayer?(outOfPosition?fallbackSlotIndexes(t.slots,selectingPlayer.position):compatibleSlotIndexes(t.slots,selectingPlayer.position)):[];
  const selectable=new Set(choices);
- return`<div class="pitch"><div class="pitch-markings" aria-hidden="true"><span class="pitch-circle"></span><span class="pitch-box pitch-box-top"></span><span class="pitch-box pitch-box-bottom"></span></div>${t.slots.map((s,index)=>{const canSelect=selectable.has(index);return`<div class="slot ${s.p?"f":""} ${canSelect?"slot-selectable":""}" data-slot-index="${index}" ${canSelect?`role="button" tabindex="0" aria-label="Place ${esc(selectingPlayer.name)} in ${esc(s.pos)} position${outOfPosition?" with a -10 rating penalty":""}"`:""} style="left:${s.x}%;top:${s.y}%"><div class="dot">${s.p?s.p.r:s.pos}</div>${s.p?`<small class="slot-role">${esc(s.pos)}</small><br>${esc(s.p.name)}`:""}</div>`}).join("")}</div>`;
+ return`<div class="pitch"><div class="pitch-markings" aria-hidden="true"><span class="pitch-circle"></span><span class="pitch-box pitch-box-top"></span><span class="pitch-box pitch-box-bottom"></span></div>${t.slots.map((s,index)=>{const canSelect=selectable.has(index);return`<div class="slot ${s.p?"f":""} ${canSelect?"slot-selectable":""}" data-slot-index="${index}" ${canSelect?`role="button" tabindex="0" aria-label="Place ${esc(selectingPlayer.name)} in ${esc(s.pos)} position${outOfPosition?" with a -10 rating penalty":""}"`:""} style="left:${s.x}%;top:${s.y}%"><div class="dot">${s.p?s.p.r:s.pos}</div>${s.p?`<small class="slot-role">${esc(s.pos)}<br></small>${esc(s.p.name)}`:""}</div>`}).join("")}</div>`;
 }
-function showSlotSelection(team,player,onChoose,onCancel,outOfPosition=false){
+function showSlotSelection(team,player,onChoose,outOfPosition=false){
  const pitch=app.querySelector(".pitch");
  if(pitch)pitch.outerHTML=pitchHTML(team,player,outOfPosition);
- const prompt=app.querySelector("#slot-prompt");
- if(prompt)prompt.textContent=player?`Choose a highlighted position for ${player.name}${outOfPosition?"; the accepted penalty is -10 rating":""}.`:"Select a player to highlight eligible positions.";
- const cancel=app.querySelector("#cancel-slot-selection");
- if(cancel){cancel.hidden=!player;cancel.onclick=onCancel||null}
  if(!player)return;
  const allowed=new Set(outOfPosition?fallbackSlotIndexes(team.slots,player.position):compatibleSlotIndexes(team.slots,player.position));
  app.querySelectorAll(".pitch .slot-selectable").forEach(slot=>{
@@ -1563,6 +1767,7 @@ async function resumeSavedDraft(){
  if(!savedDraftProgress)return;
  const button=$("#resume-saved-draft");
  if(button)button.disabled=true;
+ hideTopBar();
  app.innerHTML='<h2>Resuming saved draft…</h2><p class="mut">Loading your saved team.</p>';
  try{
   const [leagues]=await Promise.all([apiGet("/api/leagues")]);
@@ -1633,7 +1838,7 @@ async function draft(){
   };
   const view=async(club,round,msg)=>{
    const roster=await playersForClub(club.id);
-   app.innerHTML=`<div class="draft-header"><span class="eyebrow">SOLO DRAFT · ${esc(S.form)}</span>${draftRoundHeading(round,club)}<p class="mut">${msg}</p></div><div class="draft-layout"><div class="draft-pitch-area">${pitchHTML(me)}</div><section class="draft-pool card"><div class="draft-pool-heading"><div><span class="eyebrow">YOUR NEXT PICK</span>${draftPickHeading(club)}</div></div><p class="mut" id="draft-save-status" role="status">${esc(S.progressSaveError||(account?"":"Sign in to save draft progress."))}</p><p class="mut" id="slot-prompt" role="status">Select a player to highlight eligible positions.</p><button class="ghost" id="cancel-slot-selection" hidden>Cancel selection</button><div id="pl"></div></section></div>`;
+   app.innerHTML=`<div class="draft-header"><span class="eyebrow">SOLO DRAFT · ${esc(S.form)}</span>${draftRoundHeading(round,club)}<p class="mut">${msg}</p></div><div class="draft-layout"><div class="draft-pitch-area">${pitchHTML(me)}</div><div class="draft-pool-area card"><section class="draft-pool card"><div class="draft-pool-heading"><div><span class="eyebrow">YOUR NEXT PICK FROM</span>${draftPickHeading(club)}</div></div><p class="mut" id="draft-save-status" role="status">${esc(S.progressSaveError||(account?"":"Sign in to save draft progress."))}</p></section><div id="pl"></div></div></div>`;
    let list=roster.filter(p=>!taken.has(p.id)&&compatibleSlotIndexes(me.slots,p.position).length).sort((a,b)=>b.overallRating-a.overallRating);
    const outOfPositionMode=list.length===0;
    if(outOfPositionMode)list=roster.filter(p=>!taken.has(p.id)&&fallbackSlotIndexes(me.slots,p.position).length).sort((a,b)=>b.overallRating-a.overallRating);
@@ -1646,7 +1851,7 @@ async function draft(){
      selectedPlayer=null;
      selectedOutOfPosition=false;
      document.querySelectorAll("#pl [data-i]").forEach(item=>item.classList.remove("selected-player"));
-     showSlotSelection(me,null,null,clearSelection);
+     showSlotSelection(me,null,null);
     };
     document.querySelectorAll("#pl [data-i]").forEach(row=>row.onclick=()=>{
      const player=list[Number(row.dataset.i)];
@@ -1655,7 +1860,7 @@ async function draft(){
      selectedPlayer=player;
      selectedOutOfPosition=outOfPositionMode;
      document.querySelectorAll("#pl [data-i]").forEach(item=>item.classList.toggle("selected-player",item===row));
-     showSlotSelection(me,player,slotIndex=>resolve({player,slotIndex,ratingPenalty:selectedOutOfPosition?10:0}),clearSelection,selectedOutOfPosition);
+     showSlotSelection(me,player,slotIndex=>resolve({player,slotIndex,ratingPenalty:selectedOutOfPosition?10:0}),selectedOutOfPosition);
     });
    });
   };
@@ -1842,7 +2047,7 @@ async function championsLeague(){
  const competitionSummary=()=>{
   if(summary)return summary;
   const teams=[result.champion,...result.eliminated];
-  const stats=new Map(teams.map(team=>[team.id,{name:team.managerName||team.name,isManager:Boolean(team.human),
+  const stats=new Map(teams.map(team=>[team.id,{name:team.managerName||team.name,isManager:Boolean(team.human),...(!team.human?{clubId:team.id}:{}),
    country:managers.find(manager=>manager.managerId===team.managerId)?.country||"",played:0,wins:0,draws:0,losses:0,goalsFor:0,goalsAgainst:0,points:0,rating:Number(team.str.toFixed(1))}]));
   for(const game of result.allMatches){
    for(const [team,scored,conceded] of [[game.home,game.homeGoals,game.awayGoals],[game.away,game.awayGoals,game.homeGoals]]){
@@ -1963,7 +2168,7 @@ async function finish(tbl){
  const mine=S.all.find(team=>team.you);
  for(const code of seasonAchievements({played:mine?.P||0,losses:mine?.L,isWinner:Boolean(sorted[0]?.you),isParty:Boolean(S.partyCode),leagueId:S.league.id}))await unlockAchievement(code);
  if(mine)await recordSeasonResult(S.partyCode?"party":"solo",S.partyCode?(S.partyRoom.formationSpinId||S.partyRoom.simulationSeed):S.draftId,mine.W,Boolean(sorted[0]?.you),S.partyCode?highestPartyPlacement(sorted,mine):undefined);
- const standings=sorted.map(team=>({name:team.name,isManager:Boolean(team.human),country:team.country||"",played:team.P,wins:team.W,draws:team.D,losses:team.L,goalsFor:team.GF,goalsAgainst:team.GA,points:team.Pt,rating:Number(team.str.toFixed(1))}));
+ const standings=sorted.map(team=>({name:team.name,isManager:Boolean(team.human),...(!team.human&&team.id?{clubId:team.id}:{}),country:team.country||"",played:team.P,wins:team.W,draws:team.D,losses:team.L,goalsFor:team.GF,goalsAgainst:team.GA,points:team.Pt,rating:Number(team.str.toFixed(1))}));
  let tab="table",savePromise=null,saveFailed=false,saveStatus="Saving this game to Recent Games…";
  const saveResult=()=>{
   if(!savePromise){
@@ -2034,5 +2239,6 @@ async function savePartyGame(standings,teams,championsScreens,competitionTable){
 }
 if(location.pathname.replace(/\/+$/,"")==="/formations")renderFormationGallery();
 else if(location.pathname.replace(/\/+$/,"")==="/league-teams")void renderLeagueTeams();
+else if(pendingInvitation)void showHomeFromSession();
 else resumeSavedPartyRoom();
 </script></body></html>

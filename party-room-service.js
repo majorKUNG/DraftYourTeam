@@ -60,6 +60,7 @@ function randomItem(items) {
 
 export function createPartyRoomService(prisma, { chooseClub = randomItem, competition = null } = {}) {
   const rooms = new Map();
+  const invitations = new Map();
 
   function createCode() {
     let code;
@@ -255,7 +256,7 @@ export function createPartyRoomService(prisma, { chooseClub = randomItem, compet
       .sort((a, b) => a.code.localeCompare(b.code));
   }
 
-  function join(code, body) {
+  function join(code, body, invited = false) {
     const room = getRoom(code);
     if (room.stage !== "lobby") {
       throw new PartyRoomError(409, "This room is no longer accepting players.");
@@ -263,14 +264,14 @@ export function createPartyRoomService(prisma, { chooseClub = randomItem, compet
     if (room.members.length >= MAX_PARTY_MEMBERS) {
       throw new PartyRoomError(409, "This room is full.");
     }
-    if (room.access === "private" && !passwordMatches(body.password, room.password)) {
+    if (room.access === "private" && !invited && !passwordMatches(body.password, room.password)) {
       throw new PartyRoomError(403, "That room password is incorrect.");
     }
 
     const member = {
       id: randomUUID(),
       token: randomBytes(32).toString("hex"),
-      name: requiredText(body.name, "Manager name", 15),
+      name: requiredText(body.name, "Manager name", invited ? 24 : 15),
       country: requiredText(body.country, "Country", 40),
       isHost: false,
       choiceLeagueId: null,
@@ -280,6 +281,46 @@ export function createPartyRoomService(prisma, { chooseClub = randomItem, compet
     room.revision++;
     room.lastActivity = Date.now();
     return { room: snapshot(room, member.id), token: member.token };
+  }
+
+  function validInvitations() {
+    for (const [id, invitation] of invitations) {
+      if (Date.now() >= invitation.expiresAt ||
+          rooms.get(invitation.room.code) !== invitation.room ||
+          Date.now() - invitation.room.lastActivity > ROOM_TTL_MS ||
+          invitation.room.stage !== "lobby") invitations.delete(id);
+    }
+    return [...invitations.values()];
+  }
+
+  function invite(code, token, userId) {
+    const { room, member } = authenticatedRoom(code, token);
+    requireHost(room, member);
+    if (room.stage !== "lobby") throw new PartyRoomError(409, "Invitations are only available in the lobby.");
+    if (room.members.length >= MAX_PARTY_MEMBERS) throw new PartyRoomError(409, "This room is full.");
+    const existing = validInvitations().find(item => item.room === room && item.userId === userId);
+    if (existing && Date.now() - existing.createdAt < 30000) {
+      throw new PartyRoomError(429, "Please wait before inviting this user again.");
+    }
+    if (existing) invitations.delete(existing.id);
+    const createdAt = Date.now();
+    const invitation = { id: randomUUID(), room, userId, hostName: member.name, createdAt, expiresAt: createdAt + ROOM_TTL_MS };
+    invitations.set(invitation.id, invitation);
+    return { id: invitation.id, roomCode: room.code, hostName: member.name };
+  }
+
+  function listInvitations(userId) {
+    return validInvitations().filter(item => item.userId === userId).map(item => ({
+      id: item.id, roomCode: item.room.code, hostName: item.hostName,
+    }));
+  }
+
+  function acceptInvitation(id, user) {
+    const invitation = validInvitations().find(item => item.id === id && item.userId === user.id);
+    if (!invitation) throw new PartyRoomError(404, "This invitation is unavailable or belongs to another account.");
+    const result = join(invitation.room.code, { name: user.username, country: user.country || "Other" }, true);
+    invitations.delete(id);
+    return result;
   }
 
   function get(code, token) {
@@ -376,6 +417,7 @@ export function createPartyRoomService(prisma, { chooseClub = randomItem, compet
     }
 
     room.stage = "rules";
+    validInvitations();
     room.revision++;
     return snapshot(room, member.id);
   }
@@ -620,6 +662,9 @@ export function createPartyRoomService(prisma, { chooseClub = randomItem, compet
     leagueOptions,
     create,
     join,
+    invite,
+    listInvitations,
+    acceptInvitation,
     get,
     setLeague,
     chooseLeague,

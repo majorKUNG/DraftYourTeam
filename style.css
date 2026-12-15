@@ -223,11 +223,31 @@ h2 {
   height: 52px;
 }
 
-.dashboard-choice-icon img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
+.app-icon {
+  display: inline-block;
+  background-image: url("/assets/interface-icons.png");
+  background-repeat: no-repeat;
+  background-size: 500% 100%;
+}
+
+.app-icon-streak {
+  background-position: 0 0;
+}
+
+.app-icon-home {
+  background-position: 25% 0;
+}
+
+.app-icon-achievements {
+  background-position: 50% 0;
+}
+
+.app-icon-draft {
+  background-position: 75% 0;
+}
+
+.app-icon-recent {
+  background-position: 100% 0;
 }
 
 .dashboard-actions {
@@ -726,7 +746,8 @@ button.topbar-card.card {
 
 .topbar-icon {
   flex: 0 0 auto;
-  font-size: 1.35rem;
+  width: 26px;
+  height: 26px;
 }
 
 .topbar-flag .fi {
@@ -827,7 +848,8 @@ button.topbar-card.card {
   }
 
   .topbar-icon {
-    font-size: 1rem;
+    width: 22px;
+    height: 22px;
   }
 
   .formations-grid {
@@ -1039,11 +1061,32 @@ select:focus-visible {
 
 .league-logo {
   display: block;
-  width: min(220px, 50vw);
+  width: 14vw;
   height: auto;
-  margin: 20px auto 36px;
+  margin: 0 auto 36px;
   filter: grayscale(1) invert(1);
   mix-blend-mode: screen;
+}
+
+.selection-header {
+  position: relative;
+  padding-top: 20px;
+}
+
+.page-back {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  font-size: 1.5rem;
+  line-height: 1;
+  font-style: normal;
+}
+
+.selection-header .page-back {
+  position: absolute;
+  top: 0;
+  left: 0;
+  font-style: normal;
 }
 
 .mode-heading,
@@ -1108,6 +1151,7 @@ select:focus-visible {
   gap: 12px;
   min-width: 0;
   min-height: 82px;
+  padding: 14px;
 }
 
 .league-flag {
@@ -1120,12 +1164,19 @@ select:focus-visible {
   background: #071613;
 }
 
+.league-card .league-flag {
+  border: 0;
+  background: transparent;
+  font-size: 21px;
+}
+
 .league-card-copy {
   flex: 1;
   min-width: 0;
 }
 
 .league-card-copy h3 {
+  margin-bottom: calc(0.2em - 4px);
   overflow-wrap: anywhere;
 }
 
@@ -1240,6 +1291,32 @@ select:focus-visible {
   font: 600 0.65rem Inter, system-ui, sans-serif;
 }
 
+@media (max-width: 640px), (display-mode: standalone) {
+  #top-bar {
+    font-size: 14px;
+  }
+
+  .topbar-brand {
+    font-size: calc(1.15rem - 2px);
+  }
+
+  button.topbar-card.card {
+    font-style: normal;
+  }
+
+  #topbar-status:not(:empty) {
+    font-size: calc(0.85rem - 2px);
+  }
+
+  .pitch {
+    max-height: 410px;
+  }
+
+  .slot-role {
+    display: none;
+  }
+}
+
 .slot.f .dot {
   border: 1px solid var(--acc);
   background: #063c29;
@@ -1268,6 +1345,80 @@ select:focus-visible {
 @keyframes slot-highlight {
   to {
     box-shadow: 0 0 0 7px #2de09222;
+  }
+}
+
+.party-league-spin-screen {
+  max-width: 720px;
+  margin: clamp(32px, 8vh, 80px) auto;
+  text-align: center;
+}
+
+.party-league-spin-screen h2 {
+  margin: 8px 0;
+}
+
+.party-league-spinner-window {
+  max-width: 640px;
+  height: 64px;
+  overflow: hidden;
+  margin: 24px auto;
+  border: 2px solid var(--acc);
+  border-radius: 12px;
+  background: var(--card);
+  box-shadow: 0 12px 20px rgba(0, 0, 0, 0.18), inset 1px 4px 0 rgba(255, 255, 255, 0.035);
+}
+
+.party-league-spinner-track {
+  will-change: transform;
+}
+
+.party-league-spinner-item {
+  display: flex;
+  height: 64px;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+
+.party-league-spinner-flag {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  font-size: 1.4rem;
+}
+
+.party-league-spinner-item strong {
+  overflow: hidden;
+  min-width: 0;
+  font-family: "Barlow Condensed", sans-serif;
+  font-size: 1.35rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+}
+
+.party-league-spinner-season {
+  flex: 0 0 auto;
+  color: var(--mut);
+  font-family: "Roboto Condensed", sans-serif;
+  font-weight: 700;
+}
+
+@media (max-width: 480px) {
+  .party-league-spinner-item {
+    gap: 6px;
+    padding: 8px;
+  }
+
+  .party-league-spinner-item strong {
+    font-size: 1.15rem;
+  }
+
+  .party-league-spinner-season {
+    font-size: 0.9rem;
   }
 }
 
@@ -1584,6 +1735,15 @@ tr.me td {
   flex-wrap: wrap;
 }
 
+.recent-game-card .league-flag {
+  border: 0;
+  background: transparent;
+}
+
+.recent-game-card .fi {
+  font-size: 1.35em;
+}
+
 @media (max-width: 600px) {
   .competition-history-row {
     grid-template-columns: minmax(0, 1fr);
@@ -1680,13 +1840,44 @@ tr.me td {
   gap: 12px;
 }
 
-.party-lobby-heading {
+.party-lobby-heading,
+.party-rooms-heading {
   flex-direction: row;
   align-items: center;
 }
 
 .party-lobby-sound {
   margin: 8px 0;
+}
+
+.party-invite-form {
+  margin: 20px 0;
+}
+
+.party-invite-form .row {
+  margin: 8px 0;
+}
+
+.party-invite-input-wrap {
+  position: relative;
+  flex: 1 1 160px;
+  min-width: 0;
+}
+
+.party-invite-form input {
+  width: 100%;
+  margin: 0;
+}
+
+.invite-notification-settings {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 16px 0;
+}
+
+.invite-notification-settings p {
+  flex-basis: 100%;
 }
 
 .room-list {
@@ -1737,7 +1928,8 @@ tr.me td {
     flex-direction: column;
   }
 
-  .party-lobby-heading {
+  .party-lobby-heading,
+  .party-rooms-heading {
     flex-direction: row;
     align-items: center;
   }
@@ -1772,12 +1964,12 @@ tr.me td {
 }
 
 .draft-header {
-  padding: 16px 20px;
-  border: 1px solid var(--line);
-  border-left: 3px solid var(--acc);
-  border-radius: 12px;
-  background: linear-gradient(110deg, #102720, #081613);
-  box-shadow: 0 12px 30px #0003;
+    /* padding: 16px 20px; */
+    /* border: 1px solid var(--line); */
+    /* border-left: 3px solid var(--acc); */
+    border-radius: 12px;
+    /* background: linear-gradient(110deg, #102720, #081613); */
+    box-shadow: 0 12px 30px #0003;
 }
 
 .draft-header p {
@@ -1810,16 +2002,26 @@ tr.me td {
   margin: 0 auto;
 }
 
-.draft-pool.card {
+.draft-pool-area.card {
   grid-area: pool;
   min-width: 0;
   margin: 0;
 }
 
+.draft-pool.card {
+  margin: 0;
+}
+
+@media (min-width: 641px) {
+  .draft-pool.card {
+    padding: 0;
+    background: none;
+    box-shadow: none;
+  }
+}
+
 .draft-pool-heading {
   align-items: center;
-  padding-bottom: 12px;
-  border-bottom: 1px solid var(--line);
 }
 
 .draft-pool-heading h3 {
@@ -1838,7 +2040,7 @@ tr.me td {
   overflow-wrap: anywhere;
 }
 
-.draft-pool #slot-prompt,
+.draft-pool #turn-prompt,
 .draft-pool #draft-save-status,
 .draft-pool .turn-message {
   font-size: 0.9rem;
@@ -1848,7 +2050,7 @@ tr.me td {
   display: none;
 }
 
-.draft-pool #pl {
+.draft-pool-area #pl {
   max-height: 580px;
   overflow-y: auto;
 }
@@ -1911,6 +2113,10 @@ tr.me td {
     padding: 18px 14px 50px;
   }
 
+  table {
+    font-size: 14px;
+  }
+
   .dashboard-choice-grid {
     grid-template-columns: 1fr;
     gap: 8px;
@@ -1944,12 +2150,28 @@ tr.me td {
     margin-top: 14px;
   }
 
-  .draft-pool #pl {
+  .draft-pool-area.card {
+    padding: 0;
+    background: none;
+    box-shadow: none;
+  }
+
+  .draft-pool-area #pl {
     max-height: none;
+  }
+
+  .draft-pool-area .pl.player-option {
+    margin: 8px 1px;
   }
 
   .draft-pick-club {
     display: inline;
+  }
+
+  .draft-pick-instruction,
+  .draft-pick-from,
+  .draft-pool-available {
+    display: none;
   }
 
   .draft-pool-heading > div {

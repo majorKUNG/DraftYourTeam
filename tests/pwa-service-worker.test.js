@@ -5,12 +5,13 @@ import vm from "node:vm";
 
 const source = await readFile(new URL("../public/service-worker.js", import.meta.url), "utf8");
 
-function createWorker({ fetch, cache, keys = [] }) {
+function createWorker({ fetch, cache, keys = [], showNotification, openWindow }) {
   const handlers = {};
   const deleted = [];
   const self = {
     location: { origin: "https://majorazo.se" },
-    clients: { claim: async () => {} },
+    clients: { claim: async () => {}, openWindow },
+    registration: { showNotification },
     skipWaiting: async () => {},
     addEventListener(type, handler) { handlers[type] = handler; }
   };
@@ -24,6 +25,41 @@ function createWorker({ fetch, cache, keys = [] }) {
   });
   return { handlers, deleted };
 }
+
+test("push displays an invitation and its click opens the login-aware link", async () => {
+    let notification, opened, closed = false, pending;
+    const worker = createWorker({
+      fetch: async () => {}, cache: {},
+      showNotification: async (title, options) => { notification = { title, options }; },
+      openWindow: async target => { opened = target; },
+    });
+    const id = "1ed545b5-75a1-4ad0-9aae-00424bc4af11";
+    worker.handlers.push({
+      data: { json: () => ({ invitationId: id, hostName: "Host" }) },
+      waitUntil(promise) { pending = promise; },
+    });
+    await pending;
+    assert.equal(notification.title, "Party invitation");
+    assert.match(notification.options.body, /Host invited/);
+    worker.handlers.notificationclick({
+      notification: { data: notification.options.data, close() { closed = true; } },
+      waitUntil(promise) { pending = promise; },
+    });
+    await pending;
+    assert.equal(closed, true);
+    assert.equal(opened, `/?invite=${id}`);
+});
+
+test("notification clicks cannot navigate to an external URL", async () => {
+    let opened, pending;
+    const worker = createWorker({ fetch: async () => {}, cache: {}, openWindow: async target => { opened = target; } });
+    worker.handlers.notificationclick({
+      notification: { data: { invitationId: "https://example.com" }, close() {} },
+      waitUntil(promise) { pending = promise; },
+    });
+    await pending;
+    assert.equal(opened, "/");
+});
 
 test("navigations use the network and show the offline page only on network failure", async () => {
   const offline = new Response("Offline");

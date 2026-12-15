@@ -42,6 +42,40 @@ Majorazo needs a network connection to load leagues and play; offline
 navigation displays a retry page. API responses and account data are not
 stored in the service worker cache.
 
+### Party invitation notifications
+
+The room host can search for and invite a registered username from the lobby.
+Suggestions appear after typing the first character. The invitation
+appears on that account's home screen even if notifications are not enabled.
+Invitations belong to the named account, grant access to its private room
+without the password, and stop working when the room closes, starts, expires,
+or the API restarts. A full room cannot be joined.
+
+To receive notifications while the app is closed, sign in and select **Enable
+invite notifications** on each device. On iOS/iPadOS 16.4 or newer, first add
+Majorazo to the Home Screen and open it there. Push requires HTTPS (localhost
+also works for development), browser permission, and a configured server.
+Clicking a notification opens its invitation; sign in to the invited account if
+necessary. Use **Disable on this device** to opt out. Signing out alone does not
+disable notifications. Different origins and installed app copies have
+separate subscriptions.
+
+To enable Web Push on the API, generate a VAPID key pair once:
+
+```sh
+npx web-push generate-vapid-keys
+```
+
+Put the public and private keys in `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY`
+in the server's private `.env`, and set `VAPID_SUBJECT` to a contact `mailto:`
+or HTTPS URL. Never commit or share the private key; retain the same key pair
+across restarts and back it up securely. Apply database migrations and
+regenerate the Prisma client, then restart the API. If push is not configured,
+the in-app invitation list still works. The server needs outbound HTTPS access
+to the relevant browser push services, including `*.push.apple.com` for Apple.
+Push is best-effort; notification permissions, device connectivity and system
+settings can prevent or delay delivery.
+
 ### Sharing the development server
 
 The supplied `Caddyfile` provides a limited public proxy for `majorazo.se` and
@@ -84,8 +118,10 @@ After changing the Prisma schema, create a named migration with
 `club-emblem-map.json` maps database club IDs to emblem paths under
 `public/club-emblems/`. Entries that cannot be matched confidently stay marked
 for review and render without an emblem until their mapping is verified.
-Mapped emblems appear in the live league table, matchday results, and scoreline
-popups. Standings and matchday results update after the player's match popup,
+Mapped emblems appear in league tables, Recent Games tables, matchday results,
+and scoreline popups. Older saved tables use unambiguous club and league names
+to find emblems; unknown or ambiguous clubs remain without one. Standings and
+matchday results update after the player's match popup,
 with teams moving to their new positions. Round-robin fixtures balance home and
 away matches throughout the season. Women's teams that share a club crest can reuse the existing men's
 emblem file rather than duplicating the image.
@@ -188,7 +224,9 @@ the API. A host can start a room alone; vote mode still requires every current
 member to submit a league choice. The API selects and shares the formation
 before the host confirms the draft, so every member sees the same carousel
 result. When the draft finishes, the room shares a simulation seed so every
-member sees the same fixtures, scores, and standings. Random-club drafts
+member sees the same fixtures, scores, and standings. After an application
+update, all members should reload before simulating so they use the same
+simulation version. Random-club drafts
 progress independently per manager, while shared-club drafts use an enforced
 sequential pick order. New solo drafts use random clubs; the shared-club rule
 remains available in party rooms. A club can be offered at most twice per
@@ -211,7 +249,8 @@ Domestic and Champions League matches use the same score model. It averages
 effective starting-XI ratings by assigned formation position, counting an empty
 slot as 60. Attack is 70% attackers and 30% midfield; defence is 70% defenders
 and 30% goalkeeper. Attacking strength, opposing defence, midfield advantage
-and home advantage determine each team's expected goals. Actual scores are
+and home advantage determine each team's expected goals, with attack and defence
+rating differences weighted at 0.036 per point. Actual scores are
 sampled from Poisson distributions, so draws and upsets remain possible.
 Stronger lineups have a larger expected-goals advantage but are not guaranteed
 to win or advance; level knockout aggregates use a random penalty winner.

@@ -39,12 +39,12 @@ function goals(mean, random) {
 
 export function simulateMatch(home, away, random = Math.random) {
   const h = teamRatings(home), a = teamRatings(away);
-  const homeStrength = (h.attack - 50) * 0.03 + (50 - a.defence) * 0.03 +
-    (h.midfield - a.midfield) * 0.006 + 0.08;
-  const awayStrength = (a.attack - 50) * 0.03 + (50 - h.defence) * 0.03 +
-    (a.midfield - h.midfield) * 0.006 - 0.08;
-  const homeXG = clamp(1.25 * Math.exp(clamp(homeStrength, -0.8, 0.8)), 0.2, 3.5);
-  const awayXG = clamp(1.25 * Math.exp(clamp(awayStrength, -0.8, 0.8)), 0.2, 3.5);
+  const homeStrength = (h.attack - 50) * 0.036 + (50 - a.defence) * 0.036 + // Strength contribution from attack and defence
+    (h.midfield - a.midfield) * 0.006 + 0.08; // Overall home strength including midfield contribution and home advantage
+  const awayStrength = (a.attack - 50) * 0.036 + (50 - h.defence) * 0.036 + // Strength contribution from attack and defence
+    (a.midfield - h.midfield) * 0.006 - 0.08; // Overall away strength including midfield contribution and away disadvantage
+  const homeXG = clamp(1.25 * Math.exp(clamp(homeStrength, -0.8, 0.8)), 0.2, 3.5); // Expected goals for home team
+  const awayXG = clamp(1.25 * Math.exp(clamp(awayStrength, -0.8, 0.8)), 0.2, 3.5); // Expected goals for away team
   return {
     home, away,
     homeGoals: goals(homeXG, random),

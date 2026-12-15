@@ -139,7 +139,7 @@ test("Champions League matches use the assigned manager's starting-XI ratings", 
   const expectedGoals = game.home.human ? game.homeXG : game.awayXG;
   const attack = 95 * 0.7 + 80 * 0.3;
   const venue = game.home.human ? 0.08 : -0.08;
-  const strength = (attack - 50) * 0.03 + (50 - opponent.str) * 0.03 +
+  const strength = (attack - 50) * 0.036 + (50 - opponent.str) * 0.036 +
     (80 - opponent.str) * 0.006 + venue;
   assert.ok(Math.abs(expectedGoals - 1.25 * Math.exp(strength)) < 1e-12);
 });
@@ -495,6 +495,7 @@ test("the final screen switches between competition ranking, every score and man
     assert.equal(saved.length, 1);
     assert.deepEqual(Array.from(saved[0], row => row.name), [winnerName, "Bot One", "Bot Two", "Manager"]);
     assert.equal(saved[0].find(row => row.name === "Manager").stage, "First qualifying round");
+    assert.equal(saved[0].find(row => row.name === "Bot One").clubId, "bot1");
     if (isParty) assert.equal(saved[0].find(row => row.name === "Friend").stage, "Winner");
 
     elements.get("competition-tab-scores").onclick();

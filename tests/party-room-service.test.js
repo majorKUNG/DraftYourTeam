@@ -76,6 +76,49 @@ function playerForFallbackSlot(snapshot, member, availablePlayers = players) {
   return null;
 }
 
+test("private invitations are host-only, account-bound and single-use", async () => {
+  const rooms = createPartyRoomService(prisma);
+  const host = await rooms.create({ name: "Host", country: "Sweden", access: "private", password: "secret", leagueMode: "host" });
+  const code = host.room.code;
+  const guest = rooms.join(code, { name: "Guest", country: "Sweden", password: "secret" });
+  assert.throws(() => rooms.invite(code, guest.token, "recipient"), { status: 403 });
+  const invite = rooms.invite(code, host.token, "recipient");
+  assert.equal(rooms.listInvitations("other").length, 0);
+  assert.equal(rooms.listInvitations("recipient")[0].id, invite.id);
+  assert.throws(() => rooms.acceptInvitation(invite.id, { id: "other", username: "Other" }), { status: 404 });
+  assert.throws(() => rooms.join(code, { name: "Stranger", country: "Sweden" }), { status: 403 });
+  const accepted = rooms.acceptInvitation(invite.id, { id: "recipient", username: "LongRegisteredUsername", country: "Norway" });
+  assert.equal(accepted.room.members.at(-1).name, "LongRegisteredUsername");
+  assert.equal(rooms.listInvitations("recipient").length, 0);
+  assert.throws(() => rooms.acceptInvitation(invite.id, { id: "recipient", username: "Recipient" }), { status: 404 });
+});
+
+test("invitations expire when a room starts or closes", async () => {
+  const rooms = createPartyRoomService(prisma);
+  const host = await rooms.create({ name: "Host", country: "Sweden", access: "open", leagueMode: "host" });
+  const invite = rooms.invite(host.room.code, host.token, "recipient");
+  assert.throws(() => rooms.invite(host.room.code, host.token, "recipient"), { status: 429 });
+  await rooms.setLeague(host.room.code, host.token, "league-a");
+  await rooms.start(host.room.code, host.token);
+  rooms.returnToLobby(host.room.code, host.token);
+  assert.throws(() => rooms.acceptInvitation(invite.id, { id: "recipient", username: "Recipient" }), { status: 404 });
+  const next = rooms.invite(host.room.code, host.token, "recipient");
+  rooms.leave(host.room.code, host.token);
+  assert.throws(() => rooms.acceptInvitation(next.id, { id: "recipient", username: "Recipient" }), { status: 404 });
+});
+
+test("a full room rejects invitations and preserves an existing invitation", async () => {
+  const rooms = createPartyRoomService(prisma);
+  const host = await rooms.create({ name: "Host", country: "Sweden", access: "open", leagueMode: "vote" });
+  const invite = rooms.invite(host.room.code, host.token, "recipient");
+  const members = Array.from({ length: 7 }, (_, index) =>
+    rooms.join(host.room.code, { name: `Guest${index}`, country: "Sweden" }));
+  assert.throws(() => rooms.acceptInvitation(invite.id, { id: "recipient", username: "Recipient" }), { status: 409 });
+  assert.throws(() => rooms.invite(host.room.code, host.token, "other"), { status: 409 });
+  rooms.leave(host.room.code, members[0].token);
+  assert.equal(rooms.acceptInvitation(invite.id, { id: "recipient", username: "Recipient" }).room.memberCount, 8);
+});
+
 test("formation slots use position-specific coordinates and center duplicate roles", () => {
   const formation = slotsFor("3-5-2");
   const coordinatesFor = (position) =>

@@ -10,6 +10,7 @@ import {
 import { createPartyGameService, createSoloGameService, PartyGameError } from "./party-game-service.js";
 import { MAX_PARTY_GAME_SNAPSHOT_BYTES } from "./party-limits.js";
 import { getChampionsLeague, CHAMPIONS_LEAGUE_ID } from "./champions-league-data.js";
+import { createPushService } from "./push-service.js";
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) {
@@ -23,6 +24,7 @@ const auth = createAuthService(prisma);
 const partyRooms = createPartyRoomService(prisma, { competition: () => getChampionsLeague(prisma) });
 const partyGames = createPartyGameService(prisma);
 const soloGames = createSoloGameService(prisma);
+const push = createPushService(prisma);
 const AUTH_COOKIE = "draft_session";
 const SESSION_MAX_AGE_SECONDS = 30 * 24 * 60 * 60;
 
@@ -44,6 +46,14 @@ function authTokenFromRequest(request) {
 function authCookie(token, maxAge = SESSION_MAX_AGE_SECONDS) {
   const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
   return `${AUTH_COOKIE}=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAge}${secure}`;
+}
+
+function requireInviteHost(code, token) {
+  const room = partyRooms.get(code, token);
+  if (!room.members.find(member => member.id === room.memberId)?.isHost) {
+    throw new PartyRoomError(403, "Only the host can do that.");
+  }
+  if (room.stage !== "lobby") throw new PartyRoomError(409, "Invitations are only available in the lobby.");
 }
 
 async function readJson(request, maxBytes = 64 * 1024) {
@@ -238,6 +248,38 @@ async function handleRequest(request, response) {
     return;
   }
 
+  if (segments[0] === "api" && (segments[1] === "push" || segments[1] === "invitations")) {
+    const user = await auth.authenticate(authToken);
+    if (!user) throw new AuthError(401, "Sign in to manage party invitations.");
+    if (url.pathname === "/api/push/key" && request.method === "GET") {
+      sendJson(response, 200, { publicKey: push.getPublicKey() });
+      return;
+    }
+    if (url.pathname === "/api/push/subscribe" && request.method === "POST") {
+      await push.subscribe(user.id, await readJson(request));
+      sendJson(response, 200, { subscribed: true });
+      return;
+    }
+    if (url.pathname === "/api/push/unsubscribe" && request.method === "POST") {
+      const { endpoint } = await readJson(request);
+      sendJson(response, 200, { removed: await push.unsubscribe(user.id, endpoint) });
+      return;
+    }
+    if (url.pathname === "/api/invitations" && request.method === "GET") {
+      sendJson(response, 200, partyRooms.listInvitations(user.id));
+      return;
+    }
+    if (segments[1] === "invitations" && segments.length === 4 && segments[3] === "accept" && request.method === "POST") {
+      const body = await readJson(request);
+      sendJson(response, 200, partyRooms.acceptInvitation(segments[2], {
+        ...user, country: typeof body.country === "string" ? body.country : user.country,
+      }));
+      return;
+    }
+    sendJson(response, 404, { error: "Invitation action not found." });
+    return;
+  }
+
   if (segments[0] === "api" && segments[1] === "rooms") {
     const code = segments[2];
     const token = request.headers["x-room-token"];
@@ -257,11 +299,34 @@ async function handleRequest(request, response) {
       sendJson(response, 200, partyRooms.get(code, token));
       return;
     }
+    if (segments.length === 4 && segments[3] === "invite-users" && request.method === "GET") {
+      requireInviteHost(code, token);
+      sendJson(response, 200, await auth.searchUsernames(url.searchParams.get("q")));
+      return;
+    }
     if (segments.length === 4 && request.method === "POST") {
       const body = await readJson(request);
       const action = segments[3];
       let result;
-      if (action === "join") {
+      if (action === "invite") {
+        requireInviteHost(code, token);
+        if (typeof body.username !== "string" || !/^[A-Za-z0-9_-]{3,24}$/.test(body.username.trim())) {
+          throw new PartyRoomError(400, "Enter a valid registered username.");
+        }
+        const recipient = await prisma.user.findUnique({
+          where: { usernameNormalized: body.username.trim().toLowerCase() }, select: { id: true },
+        });
+        if (!recipient) throw new PartyRoomError(404, "User not found.");
+        const invitation = partyRooms.invite(code, token, recipient.id);
+        let delivery;
+        try {
+          delivery = await push.sendInvitation(recipient.id, invitation);
+        } catch (error) {
+          console.error("Could not send party invitation notifications:", error);
+          delivery = { delivered: 0, failed: 1 };
+        }
+        result = { invited: true, ...delivery };
+      } else if (action === "join") {
         result = partyRooms.join(code, body);
       } else if (action === "league") {
         result = await partyRooms.setLeague(code, token, body.leagueId);

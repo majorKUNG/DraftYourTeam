@@ -134,9 +134,30 @@ test("seeded matches favor stronger teams while allowing draws and upsets", () =
   assert.ok(outcomes.losses > 300, JSON.stringify(outcomes));
 });
 
+test("a ten-point advantage wins more often across home and away games, with rare heavy upsets", () => {
+  const stronger = uniformTeam(83.1);
+  const weaker = uniformTeam(73.1);
+  const random = createPartySimulationRandom({ simulationSeed: "balance-10" });
+  let wins = 0, losses = 0, heavyUpsets = 0, goals = 0;
+  for (let i = 0; i < 40000; i++) {
+    const strongAtHome = i % 2 === 0;
+    const game = simulateMatch(strongAtHome ? stronger : weaker, strongAtHome ? weaker : stronger, random);
+    const strongGoals = strongAtHome ? game.homeGoals : game.awayGoals;
+    const weakGoals = strongAtHome ? game.awayGoals : game.homeGoals;
+    if (strongGoals > weakGoals) wins++;
+    if (strongGoals < weakGoals) losses++;
+    if (weakGoals - strongGoals >= 4) heavyUpsets++;
+    goals += strongGoals + weakGoals;
+  }
+  assert.ok(wins / 40000 > 0.615 && wins / 40000 < 0.64, `stronger wins: ${wins}`);
+  assert.ok(losses / 40000 > 0.14 && losses / 40000 < 0.17, `upsets: ${losses}`);
+  assert.ok(heavyUpsets > 0 && heavyUpsets / 40000 < 0.003, `heavy upsets: ${heavyUpsets}`);
+  assert.ok(goals / 40000 > 2.5 && goals / 40000 < 3, `goals: ${goals}`);
+});
+
 test("two-legged qualifying favors stronger lineups without eliminating upsets", () => {
   const stronger = uniformTeam(80, "4-3-3");
-  for (const [difference, min, max] of [[0, 0.48, 0.52], [5, 0.63, 0.68], [10, 0.76, 0.81], [20, 0.925, 0.96]]) {
+  for (const [difference, min, max] of [[0, 0.48, 0.52], [5, 0.65, 0.70], [10, 0.80, 0.85], [20, 0.94, 0.98]]) {
     const weaker = uniformTeam(80 - difference, "4-4-2");
     const random = createPartySimulationRandom({ simulationSeed: `qualifier-regression-${difference}` });
     let advanced = 0;
@@ -272,7 +293,7 @@ test("completed solo and party seasons record the manager's results once", async
     const calls = [], saved = [];
     const draftId = "00000000-0000-4000-8000-000000000001";
     const manager = { name: "Manager", you: true, human: true, P: 10, W: 6, D: 2, L: 2, GF: 20, GA: 10, Pt: 20, str: 80 };
-    const other = { name: "Other", P: 10, W: 4, D: 2, L: 4, GF: 10, GA: 15, Pt: 14, str: 75 };
+    const other = { id: "club-1", name: "Other", P: 10, W: 4, D: 2, L: 4, GF: 10, GA: 15, Pt: 14, str: 75 };
     const S = { all: [manager, other], league: { id: "league" }, form: "4-3-3", draftId };
     if (isParty) { S.partyCode = "ABC234"; S.partyRoom = { formationSpinId: draftId }; }
     const context = vm.createContext({
@@ -287,6 +308,7 @@ test("completed solo and party seasons record the manager's results once", async
     assert.equal(saved.length, 1);
     assert.equal(saved[0][0][0].name, "Manager");
     assert.equal(saved[0][0][0].rating, 80);
+    assert.equal(saved[0][0][1].clubId, "club-1");
     assert.equal(saved[0][1][0], manager);
   }
 });
